@@ -31,13 +31,57 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
   // (a) disable the buttons to prevent duplicate feed events, and
   // (b) collapse the dropdown for confirmation.
   const [loggingNow, setLoggingNow] = useState<Set<string>>(new Set());
-  type StatRow = { sets: string; reps: string; weight: string };
+  // Sets-first data model: the user first picks how many sets they did, then
+  // enters weight + reps for each set. When sets == 1 we still show a single
+  // row so it feels the same as before. When sets > 1 we expand to N rows.
+  type SetEntry = { weight: string; reps: string };
+  type StatRow = { sets: string; perSet: SetEntry[] };
   const [stats, setStats] = useState<Record<string, StatRow>>({});
-  function updateStat(name: string, field: keyof StatRow, value: string) {
+  function ensureRow(name: string): StatRow {
+    return stats[name] || { sets: "", perSet: [{ weight: "", reps: "" }] };
+  }
+  function updateSets(name: string, value: string) {
     setStats((prev) => {
-      const cur: StatRow = prev[name] || { sets: "", reps: "", weight: "" };
-      return { ...prev, [name]: { ...cur, [field]: value } };
+      const cur: StatRow = prev[name] || { sets: "", perSet: [{ weight: "", reps: "" }] };
+      const n = Math.max(1, Math.min(20, parseInt(value || "0", 10) || 0));
+      const perSet = [...cur.perSet];
+      while (perSet.length < n) perSet.push({ weight: perSet[perSet.length - 1]?.weight || "", reps: perSet[perSet.length - 1]?.reps || "" });
+      while (perSet.length > n && perSet.length > 1) perSet.pop();
+      return { ...prev, [name]: { sets: value, perSet } };
     });
+  }
+  function updatePerSet(name: string, idx: number, field: "weight" | "reps", value: string) {
+    setStats((prev) => {
+      const cur: StatRow = prev[name] || { sets: "", perSet: [{ weight: "", reps: "" }] };
+      const perSet = cur.perSet.map((s, i) => (i === idx ? { ...s, [field]: value } : s));
+      return { ...prev, [name]: { ...cur, perSet } };
+    });
+  }
+  // Format the per-set entries into a compact human-readable string.
+  // • If all sets share the same weight/reps: "225 lbs x 5 x 3 sets"
+  // • Otherwise: "3 sets — 225x5, 235x5, 245x3"
+  function formatStats(name: string): { summary: string; hasWeight: boolean; hasAny: boolean } {
+    const row = stats[name];
+    if (!row) return { summary: "", hasWeight: false, hasAny: false };
+    const setsN = row.perSet.length;
+    const filled = row.perSet.filter((s) => s.weight || s.reps);
+    if (filled.length === 0) return { summary: "", hasWeight: false, hasAny: false };
+    const allSame = filled.every((s) => s.weight === filled[0].weight && s.reps === filled[0].reps);
+    const hasWeight = filled.some((s) => !!s.weight);
+    if (allSame) {
+      const w = filled[0].weight;
+      const r = filled[0].reps;
+      const parts: string[] = [];
+      if (w) parts.push(`${w} lbs`);
+      if (r) parts.push(`${r} reps`);
+      const setsLabel = setsN > 1 ? ` x ${setsN} sets` : "";
+      return { summary: `${parts.join(" x ")}${setsLabel}`, hasWeight, hasAny: true };
+    }
+    const detail = row.perSet
+      .map((s) => (s.weight || s.reps) ? `${s.weight || "?"}x${s.reps || "?"}` : null)
+      .filter(Boolean)
+      .join(", ");
+    return { summary: `${setsN} sets — ${detail}`, hasWeight, hasAny: true };
   }
 
   // Pull the user's real name + avatar from the dashboard cache so feed events
@@ -58,10 +102,7 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
   }, [data, customs]);
 
   function liftsWithStats(): string[] {
-    return Array.from(selected).filter((name) => {
-      const s = stats[name];
-      return !!(s && (s.sets || s.reps || s.weight));
-    });
+    return Array.from(selected).filter((name) => formatStats(name).hasAny);
   }
 
   const completeMutation = useMutation({
@@ -70,14 +111,8 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
       const statNotes = tracked.length
         ? tracked
             .map((name) => {
-              const s = stats[name];
-              if (!s) return null;
-              const parts = [
-                s.sets && `${s.sets} sets`,
-                s.reps && `${s.reps} reps`,
-                s.weight && `${s.weight} lbs`,
-              ].filter(Boolean);
-              return parts.length ? `${name}: ${parts.join(" × ")}` : null;
+              const { summary } = formatStats(name);
+              return summary ? `${name}: ${summary}` : null;
             })
             .filter(Boolean)
             .join("\n")
@@ -102,12 +137,12 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
         });
         // Per-lift PR events for any lift the user typed a weight into.
         for (const name of liftsWithStats()) {
-          const s = stats[name];
-          if (!s || !s.weight) continue;
+          const { summary, hasWeight } = formatStats(name);
+          if (!hasWeight) continue;
           pushFeedEvent(getUserEmail() || "anon", {
             userName: myName,
             avatarUrl: myAvatar,
-            message: `${name} — ${s.weight} lbs${s.reps ? ` x ${s.reps}` : ""}${s.sets ? ` x ${s.sets} sets` : ""}`,
+            message: `${name} — ${summary}`,
             kind: "pr",
           });
         }
@@ -118,31 +153,26 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
   });
 
   function logPRForLift(name: string) {
-    const s = stats[name];
-    if (!s || !s.weight) return;
+    const { summary, hasWeight } = formatStats(name);
+    if (!hasWeight) return;
     try {
       pushFeedEvent(getUserEmail() || "anon", {
         userName: myName,
         avatarUrl: myAvatar,
-        message: `${name} — ${s.weight} lbs${s.reps ? ` x ${s.reps}` : ""}${s.sets ? ` x ${s.sets} sets` : ""}`,
+        message: `${name} — ${summary}`,
         kind: "pr",
       });
     } catch {}
   }
 
   function logLiftForLift(name: string) {
-    const s = stats[name];
-    const hasAny = !!(s && (s.weight || s.reps || s.sets));
+    const { summary, hasAny } = formatStats(name);
     if (!hasAny) return;
     try {
-      const parts: string[] = [];
-      if (s.weight) parts.push(`${s.weight} lbs`);
-      if (s.reps) parts.push(`${s.reps} reps`);
-      if (s.sets) parts.push(`${s.sets} sets`);
       pushFeedEvent(getUserEmail() || "anon", {
         userName: myName,
         avatarUrl: myAvatar,
-        message: `${name}${parts.length ? " — " + parts.join(" x ") : ""}`,
+        message: `${name}${summary ? " — " + summary : ""}`,
         kind: "workout_logged",
       });
     } catch {}
@@ -208,8 +238,11 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
         {allNames.map((name, i) => {
           const checked = selected.has(name);
           const isOpen = expanded.has(name);
-          const row = stats[name] || { sets: "", reps: "", weight: "" };
-          const canLogPR = !!row.weight;
+          const row = ensureRow(name);
+          const fmt = formatStats(name);
+          const canLogPR = fmt.hasWeight;
+          const canLogLift = fmt.hasAny;
+          const setsN = row.perSet.length;
           return (
             <div key={name} style={{
               borderBottom: i < allNames.length - 1 ? `1px solid ${t.border}` : "none",
@@ -248,12 +281,57 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
                   display: "flex", flexDirection: "column", gap: 10,
                 }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <StatField t={t} label="Weight" value={row.weight} suffix="lbs"
-                      onChange={(v) => updateStat(name, "weight", v)} />
-                    <StatField t={t} label="Reps" value={row.reps}
-                      onChange={(v) => updateStat(name, "reps", v)} />
+                    {/* Sets FIRST — determines how many weight/reps rows appear. */}
                     <StatField t={t} label="Sets" value={row.sets}
-                      onChange={(v) => updateStat(name, "sets", v)} />
+                      onChange={(v) => updateSets(name, v)} />
+                    {setsN === 1 ? (
+                      <>
+                        <StatField t={t} label="Weight" value={row.perSet[0].weight} suffix="lbs"
+                          onChange={(v) => updatePerSet(name, 0, "weight", v)} />
+                        <StatField t={t} label="Reps" value={row.perSet[0].reps}
+                          onChange={(v) => updatePerSet(name, 0, "reps", v)} />
+                      </>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        {row.perSet.map((s, idx) => (
+                          <div key={idx} style={{
+                            display: "grid",
+                            gridTemplateColumns: "36px 1fr 1fr",
+                            gap: 8, alignItems: "center",
+                          }}>
+                            <div style={{
+                              fontSize: 11, fontWeight: 800, letterSpacing: 0.6,
+                              color: t.textMuted, textAlign: "center",
+                            }}>
+                              #{idx + 1}
+                            </div>
+                            <StatField t={t} label="Weight" value={s.weight} suffix="lbs"
+                              onChange={(v) => updatePerSet(name, idx, "weight", v)} />
+                            <StatField t={t} label="Reps" value={s.reps}
+                              onChange={(v) => updatePerSet(name, idx, "reps", v)} />
+                          </div>
+                        ))}
+                        {/* Copy-first-to-all helper: quick fill when every set was the same. */}
+                        {setsN > 1 && (row.perSet[0].weight || row.perSet[0].reps) && (
+                          <button
+                            onClick={() => setStats((prev) => {
+                              const cur = prev[name];
+                              if (!cur) return prev;
+                              const first = cur.perSet[0];
+                              return { ...prev, [name]: { ...cur, perSet: cur.perSet.map(() => ({ ...first })) } };
+                            })}
+                            style={{
+                              alignSelf: "flex-start", marginLeft: 44,
+                              background: "transparent", border: "none",
+                              color: t.accent, fontSize: 10, fontWeight: 700,
+                              letterSpacing: 0.8, cursor: "pointer", padding: "2px 0",
+                            }}
+                          >
+                            COPY SET 1 TO ALL
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button
@@ -263,15 +341,15 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
                         logLiftForLift(name);
                         setExpanded((p) => { const n = new Set(p); n.delete(name); return n; });
                       }}
-                      disabled={!(row.weight || row.reps || row.sets) || loggingNow.has(name)}
+                      disabled={!canLogLift || loggingNow.has(name)}
                       style={{
                         padding: "8px 14px", borderRadius: 10,
                         border: `1.5px solid ${t.border}`,
                         background: t.bgInput,
-                        color: (row.weight || row.reps || row.sets) ? t.text : t.textMuted,
+                        color: canLogLift ? t.text : t.textMuted,
                         fontSize: 11, fontWeight: 800, letterSpacing: 1.2,
-                        cursor: (row.weight || row.reps || row.sets) ? "pointer" : "not-allowed",
-                        opacity: (row.weight || row.reps || row.sets) ? 1 : 0.6,
+                        cursor: canLogLift ? "pointer" : "not-allowed",
+                        opacity: canLogLift ? 1 : 0.6,
                         display: "flex", alignItems: "center", gap: 6,
                       }}
                     >

@@ -1569,7 +1569,13 @@ function WeeklyPRChallengeCard({ t, squadName }: { t: any; squadName: string }) 
   const lastStoreKey = `flexin.prVote:${email}:${squadKey}:${lastWeekKey}`;
   const winnerSeenKey = `flexin.prWinnerSeen:${email}:${squadKey}:${weekKey}`;
   type VoteState = { options: { lift: string; votes: string[] }[]; myVote?: string };
-  const DEFAULT_LIFTS = ["Bench Press", "Back Squat", "Deadlift", "Overhead Press"];
+  // Theme-aware default lifts: female squads get a set skewed toward glute /
+  // lower-body / hip-drive lifts that women's fitness communities tend to
+  // vote on. Male squads keep the classic compound-lift set.
+  const isFemale = t.name === "pink";
+  const DEFAULT_LIFTS = isFemale
+    ? ["Hip Thrust", "Barbell Glute Bridge", "Bulgarian Split Squat", "Romanian Deadlift", "Back Squat"]
+    : ["Bench Press", "Back Squat", "Deadlift", "Overhead Press"];
 
   const [state, setState] = useState<VoteState>(() => {
     try {
@@ -1689,7 +1695,7 @@ function WeeklyPRChallengeCard({ t, squadName }: { t: any; squadName: string }) 
               fontSize: 10, fontWeight: 800, letterSpacing: 0.4,
             }}>AI</div>
             <div style={{ fontSize: 11, color: t.text, lineHeight: 1.4 }}>
-              <strong>Coach Max:</strong> Cast your vote — the lift with the most votes by Sunday becomes this week's squad PR.
+              <strong>{isFemale ? "Coach Sandy" : "Coach Max"}:</strong> Cast your vote — the lift with the most votes by Sunday becomes this week's squad PR.
             </div>
           </div>
         )}
