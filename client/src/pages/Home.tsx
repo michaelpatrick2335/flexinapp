@@ -154,12 +154,14 @@ export function Home({ onOpenLogWorkout, onOpenSquad, onOpenProfile, onOpenFeed,
   }
 
   // Resize + re-encode as JPEG so we stay under the 1.5 MB server cap.
-  // Reuses the same approach as Profile.tsx's compressDataUrl.
-  async function compressForHomePhoto(dataUrl: string): Promise<string> {
+  // Progress scans are stored uncompressed at up to ~8 MB, so we MUST
+  // downscale before re-uploading. We try successively smaller sizes so
+  // even memory-constrained WebKit contexts (iOS Capacitor WKWebView) can
+  // finish the encode.
+  async function compressForHomePhoto(dataUrl: string, maxSide: number, quality: number): Promise<string> {
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {
-        const maxSide = 1024;
         let { width, height } = img;
         const ratio = Math.min(1, maxSide / Math.max(width, height));
         width = Math.max(1, Math.round(width * ratio));
@@ -169,9 +171,10 @@ export function Home({ onOpenLogWorkout, onOpenSquad, onOpenProfile, onOpenFeed,
         canvas.height = height;
         const ctx = canvas.getContext("2d");
         if (!ctx) return reject(new Error("Canvas unavailable"));
-        ctx.drawImage(img, 0, 0, width, height);
-        try { resolve(canvas.toDataURL("image/jpeg", 0.82)); }
-        catch (e) { reject(e); }
+        try {
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        } catch (e) { reject(e); }
       };
       img.onerror = () => reject(new Error("Could not decode photo"));
       img.src = dataUrl;
@@ -183,10 +186,26 @@ export function Home({ onOpenLogWorkout, onOpenSquad, onOpenProfile, onOpenFeed,
     setPickerError(null);
     try {
       const raw = await urlToDataUrl(srcUrl);
-      // Always compress — stored progress scans can be >1.5 MB and the
-      // home-photo endpoint will reject them with a 413 otherwise.
-      let dataUrl = raw;
-      try { dataUrl = await compressForHomePhoto(raw); } catch {}
+      // Progress scans are stored uncompressed; ALWAYS downscale before
+      // re-uploading. Try 1024 first, fall back to smaller sizes if the
+      // encode fails (WKWebView OOMs on big canvases sometimes).
+      let dataUrl = "";
+      const attempts: Array<[number, number]> = [
+        [1024, 0.82],
+        [768, 0.8],
+        [512, 0.75],
+      ];
+      for (const [side, q] of attempts) {
+        try { dataUrl = await compressForHomePhoto(raw, side, q); break; } catch {}
+      }
+      if (!dataUrl) throw new Error("Couldn't process photo. Try taking a new picture.");
+      // Guard: if the encoded payload is still over ~1.4 MB (base64
+      // overhead), keep shrinking until it fits.
+      let side = 512;
+      while (dataUrl.length > 1_400_000 && side >= 256) {
+        side = Math.round(side * 0.75);
+        try { dataUrl = await compressForHomePhoto(raw, side, 0.72); } catch { break; }
+      }
       const email = getUserEmail();
       const resp = await fetch(`${API_BASE}/api/home-photo`, {
         method: "POST",
