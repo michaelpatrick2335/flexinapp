@@ -791,7 +791,7 @@ function BottomNav({ t, onOpenFeed, onOpenSquad, onOpenLogWorkout, onOpenProfile
       background: `linear-gradient(180deg, ${t.bg}00 0%, ${t.bg}E6 35%, ${t.bg}F5 100%)`,
     }}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr 1fr", alignItems: "center", padding: "0 8px" }}>
-        <NavBtn t={t} label="Workout"  onClick={onOpenLogWorkout} icon={<DumbbellGlyph color={t.textMuted} size={22} />} active={false} />
+        <NavBtn t={t} label="Workout"  onClick={onOpenLogWorkout} icon={<DumbbellGlyph color={t.textMuted} size={18} />} active={false} />
         <NavBtn t={t} label="Squad"    onClick={onOpenSquad}   icon={<SquadIcon    color={active === "squad" ? t.accent : t.textMuted} />} active={active === "squad"} />
         <div style={{ display: "grid", placeItems: "center" }}>
           <button

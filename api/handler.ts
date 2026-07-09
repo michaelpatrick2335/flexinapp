@@ -1433,14 +1433,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       if (method === "POST") {
         if (!email) return res.status(401).json({ error: "Not authenticated" });
-        const dataUrl = (req.body as any)?.image as string | undefined;
+        const body = (req.body as any) || {};
+        const row = await getOrCreate(pool, email);
+
+        // Path A: client passed a progressScanId — copy the stored scan
+        // photo directly into home_photo server-side. This avoids the
+        // client having to re-upload a big data URL through iOS WKWebView
+        // (which was throwing "Load failed" at the fetch layer).
+        const scanId = body.progressScanId;
+        if (typeof scanId === "number" && Number.isFinite(scanId)) {
+          const scanRes = await pool.query(
+            "SELECT photo FROM progress_scans WHERE id = $1 AND user_id = $2 LIMIT 1",
+            [scanId, row.id],
+          );
+          if (scanRes.rows.length === 0) {
+            return res.status(404).json({ error: "Progress scan not found" });
+          }
+          const photo = scanRes.rows[0].photo as string;
+          const updated = await updateUser(pool, row.id, { homePhoto: photo });
+          return res.json({ url: photo, user: rowToUser(updated) });
+        }
+
+        // Path B: fresh data URL from camera / file picker.
+        const dataUrl = body.image as string | undefined;
         if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) {
           return res.status(400).json({ error: "Invalid image data" });
         }
         if (dataUrl.length > 1_500_000) {
           return res.status(413).json({ error: "Image too large after compression" });
         }
-        const row = await getOrCreate(pool, email);
         const updated = await updateUser(pool, row.id, { homePhoto: dataUrl });
         return res.json({ url: dataUrl, user: rowToUser(updated) });
       }

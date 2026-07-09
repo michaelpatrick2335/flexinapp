@@ -181,6 +181,42 @@ export function Home({ onOpenLogWorkout, onOpenSquad, onOpenProfile, onOpenFeed,
     });
   }
 
+  // Preferred path for reusing an existing progress scan — the server
+  // does the copy. No megabyte-sized fetch body, no WKWebView canvas OOM.
+  async function uploadHomePhotoByScanId(scanId: number) {
+    setPickerUploading(true);
+    setPickerError(null);
+    try {
+      const email = getUserEmail();
+      const resp = await fetch(`${API_BASE}/api/home-photo`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(email ? { "x-user-email": email } : {}),
+        },
+        body: JSON.stringify({ progressScanId: scanId }),
+      });
+      if (!resp.ok) {
+        // Surface the actual status + body text so we get a real error next time.
+        const bodyText = await resp.text().catch(() => "");
+        let msg = `Upload failed (${resp.status})`;
+        try {
+          const parsed = JSON.parse(bodyText);
+          if (parsed?.error) msg = parsed.error;
+        } catch {
+          if (bodyText) msg = `${msg}: ${bodyText.slice(0, 120)}`;
+        }
+        throw new Error(msg);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      setPickerOpen(false);
+    } catch (e: any) {
+      setPickerError(e?.message || "Couldn't set photo");
+    } finally {
+      setPickerUploading(false);
+    }
+  }
+
   async function uploadHomePhoto(srcUrl: string) {
     setPickerUploading(true);
     setPickerError(null);
@@ -216,8 +252,15 @@ export function Home({ onOpenLogWorkout, onOpenSquad, onOpenProfile, onOpenFeed,
         body: JSON.stringify({ image: dataUrl }),
       });
       if (!resp.ok) {
-        const err = await resp.json().catch(() => ({ error: "Upload failed" }));
-        throw new Error(err.error || `Upload failed (${resp.status})`);
+        const bodyText = await resp.text().catch(() => "");
+        let msg = `Upload failed (${resp.status})`;
+        try {
+          const parsed = JSON.parse(bodyText);
+          if (parsed?.error) msg = parsed.error;
+        } catch {
+          if (bodyText) msg = `${msg}: ${bodyText.slice(0, 120)}`;
+        }
+        throw new Error(msg);
       }
       await queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       setPickerOpen(false);
@@ -290,7 +333,7 @@ export function Home({ onOpenLogWorkout, onOpenSquad, onOpenProfile, onOpenFeed,
           uploading={pickerUploading}
           error={pickerError}
           onClose={() => setPickerOpen(false)}
-          onSelectExisting={(url) => uploadHomePhoto(url)}
+          onSelectExisting={(scanId) => uploadHomePhotoByScanId(scanId)}
         />
       )}
 
@@ -539,7 +582,7 @@ function HomePhotoPicker({
   uploading: boolean;
   error: string | null;
   onClose: () => void;
-  onSelectExisting: (url: string) => void;
+  onSelectExisting: (scanId: number) => void;
 }) {
   return (
     <div
@@ -604,7 +647,7 @@ function HomePhotoPicker({
               <button
                 key={s.id}
                 disabled={uploading}
-                onClick={() => s.photoUrl && onSelectExisting(s.photoUrl)}
+                onClick={() => s.id && onSelectExisting(s.id)}
                 style={{
                   aspectRatio: "3 / 4", borderRadius: 12, overflow: "hidden",
                   border: `1px solid ${t.border}`, padding: 0,
@@ -897,7 +940,7 @@ function BottomNav({ t, onOpenFeed, onOpenSquad, onOpenLogWorkout, onOpenProgres
       }}
     >
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "8px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <NavBtn t={t} label="Workout"  onClick={onOpenLogWorkout}          icon={<DumbbellGlyph color={t.textMuted} size={22} />} active={false} />
+        <NavBtn t={t} label="Workout"  onClick={onOpenLogWorkout}          icon={<DumbbellGlyph color={t.textMuted} size={18} />} active={false} />
         <NavBtn t={t} label="Squad"    onClick={onOpenSquad}               icon={<SquadIcon    color={t.textMuted} />} active={false} />
         <button
           onClick={onOpenFeed}

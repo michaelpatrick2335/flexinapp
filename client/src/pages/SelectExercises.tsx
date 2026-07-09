@@ -277,7 +277,7 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
               </div>
               {isOpen && (
                 <div style={{
-                  padding: "4px 6px 14px 30px",
+                  padding: setsN > 1 ? "4px 6px 14px 12px" : "4px 6px 14px 30px",
                   display: "flex", flexDirection: "column", gap: 10,
                 }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -292,22 +292,34 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
                           onChange={(v) => updatePerSet(name, 0, "reps", v)} />
                       </>
                     ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        {/* Column headers (labels shown once, not per row, so
+                            the rows themselves stay compact). */}
+                        <div style={{
+                          display: "grid",
+                          gridTemplateColumns: "28px 1fr 1fr",
+                          gap: 6, alignItems: "center",
+                          paddingLeft: 2,
+                        }}>
+                          <div />
+                          <span style={{ fontSize: 9, color: t.textMuted, letterSpacing: 0.6, fontWeight: 700 }}>WEIGHT</span>
+                          <span style={{ fontSize: 9, color: t.textMuted, letterSpacing: 0.6, fontWeight: 700 }}>REPS</span>
+                        </div>
                         {row.perSet.map((s, idx) => (
                           <div key={idx} style={{
                             display: "grid",
-                            gridTemplateColumns: "36px 1fr 1fr",
-                            gap: 8, alignItems: "center",
+                            gridTemplateColumns: "28px 1fr 1fr",
+                            gap: 6, alignItems: "center",
                           }}>
                             <div style={{
-                              fontSize: 11, fontWeight: 800, letterSpacing: 0.6,
+                              fontSize: 10, fontWeight: 800, letterSpacing: 0.4,
                               color: t.textMuted, textAlign: "center",
                             }}>
                               #{idx + 1}
                             </div>
-                            <StatField t={t} label="Weight" value={s.weight} suffix="lbs"
+                            <StatField compact hideLabel t={t} label="Weight" value={s.weight}
                               onChange={(v) => updatePerSet(name, idx, "weight", v)} />
-                            <StatField t={t} label="Reps" value={s.reps}
+                            <StatField compact hideLabel t={t} label="Reps" value={s.reps}
                               onChange={(v) => updatePerSet(name, idx, "reps", v)} />
                           </div>
                         ))}
@@ -321,7 +333,7 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
                               return { ...prev, [name]: { ...cur, perSet: cur.perSet.map(() => ({ ...first })) } };
                             })}
                             style={{
-                              alignSelf: "flex-start", marginLeft: 44,
+                              alignSelf: "flex-start", marginLeft: 34,
                               background: "transparent", border: "none",
                               color: t.accent, fontSize: 10, fontWeight: 700,
                               letterSpacing: 0.8, cursor: "pointer", padding: "2px 0",
@@ -456,32 +468,42 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
 
 // ─── StatField / Checkbox ─────────────────────────────────────────────
 function StatField({
-  t, label, value, onChange, suffix,
+  t, label, value, onChange, suffix, compact = false, hideLabel = false,
 }: {
-  t: any; label: string; value: string; onChange: (v: string) => void; suffix?: string;
+  t: any; label: string; value: string; onChange: (v: string) => void;
+  suffix?: string; compact?: boolean; hideLabel?: boolean;
 }) {
   return (
-    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <span style={{ fontSize: 10, color: t.textMuted, letterSpacing: 1, fontWeight: 700 }}>
-        {label.toUpperCase()}
-      </span>
+    <label style={{ display: "flex", flexDirection: "column", gap: compact ? 2 : 4, minWidth: 0 }}>
+      {!hideLabel && (
+        <span style={{
+          fontSize: compact ? 9 : 10, color: t.textMuted,
+          letterSpacing: compact ? 0.6 : 1, fontWeight: 700,
+        }}>
+          {label.toUpperCase()}
+        </span>
+      )}
       <div style={{
         display: "flex", alignItems: "center",
-        background: t.bgInput, border: `1px solid ${t.border}`, borderRadius: 10,
-        padding: "6px 8px",
+        background: t.bgInput, border: `1px solid ${t.border}`,
+        borderRadius: compact ? 8 : 10,
+        padding: compact ? "4px 6px" : "6px 8px",
+        minWidth: 0,
       }}>
         <input
           value={value}
           onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ""))}
           onClick={(e) => e.stopPropagation()}
           inputMode="numeric"
-          placeholder="0"
+          placeholder={compact ? (label === "Weight" ? "lbs" : "reps") : "0"}
+          aria-label={label}
           style={{
             flex: 1, minWidth: 0, background: "transparent", border: "none",
-            color: t.text, fontSize: 14, fontWeight: 700, outline: "none",
+            color: t.text, fontSize: compact ? 12 : 14, fontWeight: 700, outline: "none",
+            width: "100%",
           }}
         />
-        {suffix && (
+        {suffix && !compact && (
           <span style={{ fontSize: 10, color: t.textMuted, marginLeft: 4 }}>{suffix}</span>
         )}
       </div>

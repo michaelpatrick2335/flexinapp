@@ -1354,7 +1354,7 @@ function BottomNav({ t, active, onOpenFeed, onOpenSquad, onOpenLogWorkout, onOpe
       backdropFilter: "blur(10px)",
     }}>
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "8px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <NavBtn t={t} label="Workout"  onClick={onOpenLogWorkout}       icon={<DumbbellGlyph color={t.textMuted} size={22} />} active={false} />
+        <NavBtn t={t} label="Workout"  onClick={onOpenLogWorkout}       icon={<DumbbellGlyph color={t.textMuted} size={18} />} active={false} />
         <NavBtn t={t} label="Squad"    onClick={onOpenSquad}            icon={<SquadIcon   color={active === "squad" ? t.accent : t.textMuted} />} active={active === "squad"} />
         <button
           onClick={onOpenFeed}
