@@ -97,6 +97,12 @@ interface ProfileProps {
   onOpenNotificationSettings: () => void;
   onOpenPrivacySettings: () => void;
   onOpenDisclaimers?: () => void;
+  /** v2: weight goes through the weigh-in flow so history is kept. */
+  onUpdateWeight?: () => void;
+  /** v2: progress sections (weight history, PRs, workouts, photos). */
+  extraSections?: React.ReactNode;
+  /** v2: the shell renders the shared bottom nav. */
+  hideNav?: boolean;
   onLogOut: () => void;
 }
 
@@ -108,6 +114,9 @@ export function Profile({
   onOpenNotificationSettings,
   onOpenPrivacySettings,
   onOpenDisclaimers,
+  onUpdateWeight,
+  extraSections,
+  hideNav,
   onLogOut,
 }: ProfileProps) {
   const t = useTheme();
@@ -386,9 +395,6 @@ export function Profile({
           </div>
         )}
 
-        <div style={{ marginTop: 6, fontSize: 15, color: t.textMuted }}>
-          Level {user.formLevel}
-        </div>
       </div>
 
       {/* ═════════════════════ EMAIL CARD ═════════════════════ */}
@@ -424,10 +430,12 @@ export function Profile({
             icon={<ScaleIcon color={t.accent} />}
             label="Weight"
             value={user.weightLbs != null ? `${user.weightLbs} lbs` : "Add"}
-            onClick={() => openEdit("weightLbs", "Weight (lbs)", user.weightLbs, "number", "lbs")}
+            onClick={() => (onUpdateWeight ? onUpdateWeight() : openEdit("weightLbs", "Weight (lbs)", user.weightLbs, "number", "lbs"))}
           />
         </RowCard>
       </div>
+
+      {extraSections}
 
       {/* ═════════════════════ SETTINGS CARD ═════════════════════ */}
       <div style={{ padding: "16px 18px 0" }}>
@@ -502,14 +510,10 @@ export function Profile({
           }}
         >
           <TrashIcon color="#FF4D4D" />
-          Deactivate Account
+          Delete Account
         </button>
       </div>
 
-      {/* Deactivate confirm sheet — confirming logs the user out locally so
-          the account effectively goes dark on this device. A server-side
-          delete endpoint will be added later; until then this is the safest
-          "deactivate" we can offer end users. */}
       {/* Full-screen profile picture viewer. Tap anywhere to dismiss.
           Fills the viewport (100vw x 100vh) so the image fits the whole screen. */}
       {picFullscreen && (user.profilePicUrl || user.avatarUrl) && (
@@ -550,7 +554,12 @@ export function Profile({
         <DeactivateSheet
           t={t}
           onClose={() => setDeactivateOpen(false)}
-          onConfirm={() => {
+          onConfirm={async () => {
+            try {
+              await apiRequest("DELETE", "/api/account");
+            } catch (e) {
+              console.error("[delete account]", e);
+            }
             setDeactivateOpen(false);
             onLogOut();
           }}
@@ -686,14 +695,14 @@ export function Profile({
       )}
 
       {/* ═════════════════════ BOTTOM NAV ═════════════════════ */}
-      <BottomNav
+      {!hideNav && <BottomNav
         t={t}
         onOpenFeed={onOpenFeed}
         onOpenSquad={onOpenSquad}
         onOpenLogWorkout={onOpenLogWorkout}
         onOpenProgress={onOpenProgress}
         active="profile"
-      />
+      />}
     </div>
   );
 }
@@ -776,10 +785,10 @@ function DeactivateSheet({ t, onClose, onConfirm }: { t: any; onClose: () => voi
         <div style={{ width: 40, height: 4, background: t.border, borderRadius: 2, margin: "0 auto 14px" }} />
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
           <TrashIcon color="#FF4D4D" />
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: t.text }}>Deactivate Account?</h2>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: t.text }}>Delete your account?</h2>
         </div>
         <div style={{ fontSize: 14, color: t.textMuted, marginBottom: 18, lineHeight: 1.45 }}>
-          You'll lose your streak, your squad will see you leave, and your data will be archived. You can re-activate within 30 days.
+          This permanently deletes your account, workouts, meals, weight history, progress photos and squad activity. This can't be undone. If you subscribed through the App Store, cancel your subscription in your iPhone Settings → Apple ID → Subscriptions; deleting your account does not cancel it.
         </div>
 
         <button
@@ -796,7 +805,7 @@ function DeactivateSheet({ t, onClose, onConfirm }: { t: any; onClose: () => voi
             marginBottom: 10,
           }}
         >
-          Yes, deactivate
+          Yes, delete my account
         </button>
         <button
           onClick={onClose}

@@ -16,16 +16,16 @@ const SECTIONS: { title: string; toggles: ToggleDef[] }[] = [
   {
     title: "ACTIVITY",
     toggles: [
-      { key: "squadActivity",   label: "Squad activity",        description: "When teammates lift, PR, or hit Ghost Mode.", defaultValue: true },
-      { key: "energyReceived",  label: "Energy received",       description: "When someone sends you a charge.",           defaultValue: true },
-      { key: "weeklyMVP",       label: "Weekly MVP",            description: "Sundays when the new MVP is crowned.",       defaultValue: true },
+      { key: "squadActivity",   label: "Squad activity",        description: "When squad members log workouts or hit PRs.", defaultValue: true },
+      { key: "energyReceived",  label: "Reactions",             description: "When someone reacts to your workout.",           defaultValue: true },
+      { key: "weeklyMVP",       label: "Weekly consistency",    description: "Sunday recap of your squad's week.",       defaultValue: true },
     ],
   },
   {
     title: "REMINDERS",
     toggles: [
       { key: "workoutReminder", label: "Workout reminder",      description: "Daily nudge if you haven't logged a lift.",  defaultValue: true },
-      { key: "weeklyScan",      label: "Weekly Scan",           description: "Sunday reminder to scan your week.",         defaultValue: true },
+      { key: "weeklyScan",      label: "Weekly check-in",       description: "Reminder to update your weight and photo.",         defaultValue: true },
       { key: "streakRisk",      label: "Streak at risk",        description: "Heads-up before you break your streak.",     defaultValue: true },
     ],
   },

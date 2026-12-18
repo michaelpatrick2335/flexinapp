@@ -18,17 +18,18 @@ const SECTIONS: { title: string; body: string[] }[] = [
     ],
   },
   {
-    title: "MUSCLE ACTIVATION ESTIMATES",
+    title: "NUTRITION & AI MEAL ESTIMATES",
     body: [
-      "The per-exercise muscle activation percentages shown in the dashboard ring are estimates based on published electromyography (EMG) research and may not reflect your individual biomechanics, form, range of motion, or training history.",
-      "Flexin's muscle activation scores are for motivational tracking only and are not medical or training advice. Do not use them to diagnose imbalances or rehabilitate injuries.",
+      "Calories, protein, carbs, and fats shown in Flexin, including values from AI meal scanning, are estimates and may not be accurate. Always review and adjust values before saving. Protein goals are general guidelines, not personalized dietary or medical advice.",
+      "Flexin is not a medical, dietary, or nutrition service. Do not use Flexin to manage allergies, diabetes, eating disorders, or any medical condition. Consult a doctor or registered dietitian before changing your diet.",
+      "When you scan a meal, the photo is sent to a third-party AI provider (such as Google or OpenAI) solely to generate the estimate. Meal photos are not used for advertising.",
     ],
   },
   {
     title: "PHOTO & PROGRESS DATA",
     body: [
       "Progress photos you upload are stored in your private Flexin account and used to display side-by-side comparisons inside the app. We do not sell or share your photos with third parties for advertising.",
-      "If you delete a photo from Progress, it is removed from active display immediately and from our backups within 30 days. To delete your entire account and all associated photos, visit Profile → Privacy Settings → Delete Account.",
+      "If you delete a transformation photo, it is removed from active display immediately and from our backups within 30 days. To delete your entire account and all associated photos, visit Profile → Delete Account.",
       "You retain ownership of all photos you upload. You grant Flexin a limited license to store and display them inside the app for your personal use.",
     ],
   },

@@ -12,6 +12,9 @@ import {
   Zap,
   ChevronRight,
   Check,
+  Camera,
+  Scale,
+  Images,
 } from "lucide-react";
 import {
   getMonthlyOffering,
@@ -35,11 +38,13 @@ const BLUE_GLOW = "rgba(59,130,246,0.55)";
 
 const PERKS: { Icon: typeof Dumbbell; text: string }[] = [
   { Icon: Dumbbell, text: "Unlimited workout logging" },
-  { Icon: TrendingUp, text: "Avatar progression — watch your body level up" },
-  { Icon: Flame, text: "Streak tracking, stats & progress photos" },
-  { Icon: Users, text: "Squad mode — invite friends, send energy" },
-  { Icon: ShieldCheck, text: "All 25 rank tiers + transformation milestones" },
-  { Icon: Sparkles, text: "Coach guidance and personalized plans" },
+  { Icon: TrendingUp, text: "Advanced sets, reps & PR tracking" },
+  { Icon: Camera, text: "AI meal scanning" },
+  { Icon: Flame, text: "Daily protein & macro tracking" },
+  { Icon: Users, text: "Squad accountability" },
+  { Icon: Scale, text: "Weekly weight tracking" },
+  { Icon: Images, text: "Transformation photo timeline" },
+  { Icon: Sparkles, text: "AI accountability coaching" },
 ];
 
 const IS_IOS = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios";

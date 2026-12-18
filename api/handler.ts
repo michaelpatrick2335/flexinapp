@@ -1509,6 +1509,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const userId = r.rows[0].id;
       await pool.query("DELETE FROM meditation_sessions WHERE user_id = $1", [userId]);
       await pool.query("DELETE FROM journal_entries WHERE user_id = $1", [userId]);
+      // Squad data has no FK cascade — remove it explicitly so nothing about
+      // the deleted user lingers in other members' feeds or notifications.
+      const cleanup = [
+        "DELETE FROM activity_reactions WHERE user_id = $1",
+        "DELETE FROM group_activity WHERE user_id = $1",
+        "DELETE FROM group_members WHERE user_id = $1",
+        "DELETE FROM notifications WHERE recipient_user_id = $1 OR sender_user_id = $1",
+      ];
+      for (const q of cleanup) await pool.query(q, [userId]).catch((e: any) => console.error("[account delete]", q, e?.message));
       await pool.query("DELETE FROM users WHERE id = $1", [userId]);
       return res.json({ deleted: true });
     }

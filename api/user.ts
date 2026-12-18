@@ -57,6 +57,12 @@ function rowToUser(row: any) {
     freeSessionsUsed: row.free_sessions_used,
     profilePic: row.profile_pic,
     activeMusicTrack: row.active_music_track,
+    // Flexin fields (theme selection depends on sex/themeOverride)
+    sex: row.sex ?? null,
+    themeOverride: row.theme_override ?? null,
+    isTrainer: row.is_trainer ?? false,
+    weightLbs: row.weight_lbs ?? null,
+    pendingJoinCode: row.pending_join_code ?? null,
   };
 }
 
@@ -109,6 +115,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         streakDays: "streak_days", lastSessionDate: "last_session_date",
         isPremium: "is_premium", freeSessionsUsed: "free_sessions_used",
         profilePic: "profile_pic", activeMusicTrack: "active_music_track",
+        sex: "sex", themeOverride: "theme_override",
       };
       const sets: string[] = [];
       const vals: any[] = [];

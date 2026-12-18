@@ -209,9 +209,10 @@ function proteinGoalFor(row: any, currentLbs: number | null): number {
 // ── Gemini meal scan ─────────────────────────────────────────────────────────
 async function scanMeal(imageDataUrl: string) {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) throw Object.assign(new Error("Meal scanning isn't set up yet. You can still log the meal manually."), { status: 503 });
   const m = imageDataUrl.match(/^data:(image\/[a-z+]+);base64,(.+)$/i);
   if (!m) throw Object.assign(new Error("Invalid image"), { status: 400 });
+  if (!apiKey && process.env.OPENAI_API_KEY) return scanMealOpenAI(imageDataUrl);
+  if (!apiKey) throw Object.assign(new Error("Meal scanning isn't set up yet. You can still log the meal manually."), { status: 503 });
   const prompt =
     "You are a nutrition assistant. Identify each visible food in this meal photo, estimate its portion size, " +
     "and estimate protein, carbohydrates, fat (grams) and calories for each item using typical USDA values. " +
@@ -279,6 +280,39 @@ async function scanMeal(imageDataUrl: string) {
     inTok,
     outTok,
     cost: (inTok * GEMINI_INPUT_PER_M + outTok * GEMINI_OUTPUT_PER_M) / 1_000_000,
+  };
+}
+
+// OpenAI fallback (gpt-4o-mini vision, structured JSON output).
+async function scanMealOpenAI(imageDataUrl: string) {
+  const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: 'Return JSON only: {"mealName": string, "notFood": boolean, "items": [{"name": string, "portion": string, "protein": number, "carbs": number, "fat": number, "calories": number}]}. Estimate each visible food with typical USDA values. Be realistic. If the image is not food, return items [] and notFood true.' },
+        { role: "user", content: [{ type: "text", text: "Estimate the nutrition of this meal." }, { type: "image_url", image_url: { url: imageDataUrl, detail: "low" } }] },
+      ],
+    }),
+  });
+  const json: any = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    console.error("[meal-scan] openai error", resp.status, JSON.stringify(json).slice(0, 400));
+    throw Object.assign(new Error("The meal scanner is busy. Try again or log it manually."), { status: 502 });
+  }
+  let parsed: any = {};
+  try { parsed = JSON.parse(json?.choices?.[0]?.message?.content || "{}"); } catch { parsed = {}; }
+  const items = (Array.isArray(parsed.items) ? parsed.items : []).slice(0, 15).map((i: any) => ({
+    name: String(i.name || "Food").slice(0, 60), portion: String(i.portion || "").slice(0, 40),
+    protein: Math.round(num(i.protein, 500)), carbs: Math.round(num(i.carbs, 1000)), fat: Math.round(num(i.fat, 500)), calories: Math.round(num(i.calories, 6000)),
+  }));
+  const inTok = Number(json?.usage?.prompt_tokens || 0), outTok = Number(json?.usage?.completion_tokens || 0);
+  return {
+    result: { mealName: String(parsed.mealName || "Meal").slice(0, 80), notFood: !!parsed.notFood, items, isEstimate: true },
+    inTok, outTok, cost: (inTok * 0.15 + outTok * 0.6) / 1_000_000,
   };
 }
 
@@ -666,7 +700,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     );
     if (cached.rows.length) return res.json({ ...cached.rows[0].result, cached: true }), true;
     const used = await pool.query(
-      "SELECT COUNT(*)::int n FROM ai_usage WHERE user_id = $1 AND kind = 'meal_scan' AND created_at > NOW() - INTERVAL '24 hours'",
+      "SELECT COUNT(*)::int n FROM ai_usage WHERE user_id = $1 AND kind = 'meal_scan' AND ok = TRUE AND created_at > NOW() - INTERVAL '24 hours'",
       [uid],
     );
     if (used.rows[0].n >= MEAL_SCANS_PER_DAY) {

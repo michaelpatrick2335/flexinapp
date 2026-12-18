@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { Switch, Route, Router } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import { useQuery } from "@tanstack/react-query";
@@ -11,22 +11,25 @@ import { useThemeControls, resetThemeToBlue } from "@/lib/ThemeProvider";
 import { CreateAccount } from "@/pages/CreateAccount";
 import { NameEmail } from "@/pages/NameEmail";
 import { SexSelect } from "@/pages/SexSelect";
-import { AvatarSelect } from "@/pages/AvatarSelect";
-import { Home } from "@/pages/Home";
-import { LogWorkout } from "@/pages/LogWorkout";
-import { SelectExercises } from "@/pages/SelectExercises";
-import { Squad } from "@/pages/Squad";
 import { Profile } from "@/pages/Profile";
 import { NotificationSettings } from "@/pages/NotificationSettings";
 import { PrivacySettings } from "@/pages/PrivacySettings";
 import { Disclaimers } from "@/pages/Disclaimers";
-import { Progress } from "@/pages/Progress";
 import { Onboarding } from "@/pages/Onboarding";
 import { ExperiencePicker } from "@/pages/ExperiencePicker";
 import { TabShell } from "@/components/TabShell";
 import { Paywall } from "@/pages/Paywall";
 import { FlexinLoader } from "@/components/FlexinLoader";
 import { Toaster } from "@/components/ui/toaster";
+import { useTheme } from "@/lib/ThemeProvider";
+import { AppNav, Sheet, inputStyle, type Tab } from "@/components/AppNav";
+import { HomeV2 } from "@/pages/HomeV2";
+import { LogExercises } from "@/pages/LogExercises";
+import { Nutrition, MealEditor, useMealScanner, type Draft } from "@/pages/Nutrition";
+import { SquadV2 } from "@/pages/SquadV2";
+import { WeightSheet, PhotoCheckinSheet } from "@/components/Checkins";
+import { ProfileSections } from "@/components/ProfileSections";
+import { api, homeKey, localDate, daysAgoLabel, WORKOUT_TYPES, type HomePayload } from "@/lib/v2";
 import type { User } from "@shared/schema";
 
 const IS_IOS = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios";
@@ -249,10 +252,8 @@ function AppContent() {
       // submit the full buffered signup payload (name + email + age + weight
       // + sex + themeOverride + avatarBodyType + isTrainer) to the server.
       return (
-        <AvatarSelect
-          sex={signupSex ?? "male"}
-          initialAvatarId={signupAvatarId}
-          onContinue={async (avatarId) => {
+        <SignupSubmitter
+          onContinue={async (avatarId: any) => {
             setSignupAvatarId(avatarId);
             const apiBase = Capacitor.isNativePlatform() ? "https://www.flexinfitapp.com" : "";
             try {
@@ -374,106 +375,263 @@ function AppContent() {
   return <AuthenticatedShell />;
 }
 
+function SignupSubmitter({ onContinue, onBack }: { onContinue: (avatarId: any) => Promise<void>; onBack: () => void }) {
+  // v2: the avatar picker is retired. Submit signup straight away; if it
+  // fails, the user can retry or go back (the original handler alerts).
+  const [attempt, setAttempt] = useState(0);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setDone(false);
+    onContinue(null).finally(() => { if (live) setDone(true); });
+    return () => { live = false; };
+  }, [attempt]);
+  if (!done) return <FlexinLoader />;
+  return (
+    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24, textAlign: "center" }}>
+      <div>
+        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 16 }}>Finishing your account…</div>
+        <button onClick={() => setAttempt((a) => a + 1)} style={{ padding: "12px 24px", borderRadius: 12, border: "none", background: "#1E5FFF", color: "#fff", fontWeight: 800, marginRight: 8 }}>Try again</button>
+        <button onClick={onBack} style={{ padding: "12px 24px", borderRadius: 12, border: "1px solid #444", background: "transparent", color: "inherit", fontWeight: 700 }}>Back</button>
+      </div>
+    </div>
+  );
+}
+
 type Screen =
-  | { name: "home" }
-  | { name: "log-workout" }
-  | { name: "select-exercises"; category: { key: string; name: string; summary: string; icon: string } }
-  | { name: "squad" }
-  | { name: "profile" }
+  | { name: "tab"; tab: Tab }
+  | { name: "log-exercises"; category: { key: string; name: string }; workoutId?: number | null; back: Tab }
   | { name: "notification-settings" }
   | { name: "privacy-settings" }
-  | { name: "disclaimers" }
-  | { name: "progress" };
+  | { name: "disclaimers" };
 
 function AuthenticatedShell() {
-  const [screen, setScreen] = useState<Screen>({ name: "home" });
+  // Always opens on Home.
+  const [screen, setScreen] = useState<Screen>({ name: "tab", tab: "home" });
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toast = (m: string) => { setToastMsg(m); window.setTimeout(() => setToastMsg((cur) => (cur === m ? null : cur)), 2800); };
+  const [workoutSheet, setWorkoutSheet] = useState<null | { key: string; name: string }>(null);
+  const [typePicker, setTypePicker] = useState(false);
+  const [customPicker, setCustomPicker] = useState(false);
+  const [customDraft, setCustomDraft] = useState("");
+  const [weightOpen, setWeightOpen] = useState<null | "manual" | "weekly">(null);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [mealDraft, setMealDraft] = useState<Draft | null>(null);
+  const [completing, setCompleting] = useState(false);
+  const scanner = useMealScanner((d) => setMealDraft(d), toast);
+  const t = useTheme();
+  const today = localDate();
+  const home = useQuery<HomePayload>({ queryKey: homeKey(), queryFn: () => api.get<HomePayload>(`/api/home?date=${today}`), staleTime: 30_000 });
 
-  if (screen.name === "log-workout") {
-    return (
-      <LogWorkout
-        onBack={() => setScreen({ name: "home" })}
-        onSelectCategory={(cat) => setScreen({ name: "select-exercises", category: cat })}
-      />
-    );
+  // Weekly check-in prompts (weight, then photo) — once per app session.
+  const [promptedThisSession, setPrompted] = useState(false);
+  useEffect(() => {
+    if (promptedThisSession || !home.data) return;
+    setPrompted(true);
+    if (home.data.checkin.weightDue) setWeightOpen("weekly");
+    else if (home.data.checkin.photoDue) setPhotoOpen(true);
+  }, [home.data, promptedThisSession]);
+
+  const goTab = (tab: Tab) => { setScreen({ name: "tab", tab }); window.scrollTo(0, 0); };
+  const currentTab: Tab = screen.name === "tab" ? screen.tab : screen.name === "log-exercises" ? screen.back : "profile";
+  const todaysWorkoutFor = (key: string) => home.data?.week.days.find((d) => d.date === today)?.workouts.find((w) => w.category === key) || null;
+
+  async function completeWorkout(w: { key: string; name: string }) {
+    setCompleting(true);
+    try {
+      await api.post("/api/workout", { category: w.key, mode: "quick", localDate: today });
+      queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("v2-") });
+      setWorkoutSheet(null);
+      toast(`${w.name} logged. Nice work.`);
+    } catch (e: any) {
+      toast(e?.message || "Couldn't log workout");
+    } finally {
+      setCompleting(false);
+    }
+  }
+  async function createCustom() {
+    const name = customDraft.trim();
+    if (!name) return;
+    try {
+      const r = await api.post<{ key: string; name: string }>("/api/custom-workout-day", { name });
+      queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("v2-") });
+      setCustomDraft("");
+      setCustomPicker(false);
+      setWorkoutSheet({ key: r.key, name: r.name });
+    } catch (e: any) { toast(e?.message || "Couldn't create workout"); }
   }
 
-  if (screen.name === "select-exercises") {
-    return (
-      <SelectExercises
+  let body: React.ReactNode;
+  let showNav = true;
+  if (screen.name === "log-exercises") {
+    showNav = false;
+    body = (
+      <LogExercises
         category={screen.category}
-        onBack={() => setScreen({ name: "log-workout" })}
-        onCompleted={() => setScreen({ name: "home" })}
+        workoutId={screen.workoutId}
+        onBack={() => goTab(screen.back)}
+        onSaved={(m) => { toast(m); goTab(screen.back); }}
+      />
+    );
+  } else if (screen.name === "notification-settings") {
+    showNav = false;
+    body = <NotificationSettings onBack={() => goTab("profile")} />;
+  } else if (screen.name === "privacy-settings") {
+    showNav = false;
+    body = <PrivacySettings onBack={() => goTab("profile")} />;
+  } else if (screen.name === "disclaimers") {
+    showNav = false;
+    body = <Disclaimers onBack={() => goTab("profile")} />;
+  } else if (screen.tab === "squad") {
+    body = <SquadV2 toast={toast} />;
+  } else if (screen.tab === "nutrition") {
+    body = <Nutrition toast={toast} />;
+  } else if (screen.tab === "profile") {
+    body = (
+      <div style={{ paddingBottom: 100 }}>
+        <Profile
+          hideNav
+          onBack={() => goTab("home")}
+          onOpenFeed={() => goTab("home")}
+          onOpenSquad={() => goTab("squad")}
+          onOpenLogWorkout={() => setTypePicker(true)}
+          onOpenNotificationSettings={() => setScreen({ name: "notification-settings" })}
+          onOpenPrivacySettings={() => setScreen({ name: "privacy-settings" })}
+          onOpenDisclaimers={() => setScreen({ name: "disclaimers" })}
+          onUpdateWeight={() => setWeightOpen("manual")}
+          extraSections={
+            <ProfileSections
+              toast={toast}
+              onUpdateWeight={() => setWeightOpen("manual")}
+              onEditWorkout={(w) => setScreen({ name: "log-exercises", category: { key: w.category, name: w.name }, workoutId: w.id, back: "profile" })}
+            />
+          }
+          onLogOut={() => {
+            clearUserEmail();
+            clearCustomExercisesForCurrentUser();
+            queryClient.clear();
+            resetThemeToBlue();
+            window.location.hash = "";
+            window.location.reload();
+          }}
+        />
+      </div>
+    );
+  } else {
+    body = (
+      <HomeV2
+        onPickWorkout={(key, name) => setWorkoutSheet({ key, name })}
+        onPickCustom={() => setCustomPicker(true)}
+        onUpdateWeight={() => setWeightOpen("manual")}
+        onScanMeal={() => scanner.open()}
+        onOpenNutrition={() => goTab("nutrition")}
+        onOpenProfile={() => goTab("profile")}
       />
     );
   }
 
-  if (screen.name === "squad") {
-    return (
-      <Squad
-        onOpenFeed={() => setScreen({ name: "home" })}
-        onOpenSquad={() => setScreen({ name: "squad" })}
-        onOpenLogWorkout={() => setScreen({ name: "log-workout" })}
-        onOpenProfile={() => setScreen({ name: "profile" })}
-        onOpenProgress={() => setScreen({ name: "progress" })}
-      />
-    );
-  }
-
-  if (screen.name === "profile") {
-    return (
-      <Profile
-        onBack={() => setScreen({ name: "home" })}
-        onOpenFeed={() => setScreen({ name: "home" })}
-        onOpenSquad={() => setScreen({ name: "squad" })}
-        onOpenLogWorkout={() => setScreen({ name: "log-workout" })}
-        onOpenProgress={() => setScreen({ name: "progress" })}
-        onOpenNotificationSettings={() => setScreen({ name: "notification-settings" })}
-        onOpenPrivacySettings={() => setScreen({ name: "privacy-settings" })}
-        onOpenDisclaimers={() => setScreen({ name: "disclaimers" })}
-        onLogOut={() => {
-          clearUserEmail();
-          clearCustomExercisesForCurrentUser();
-          queryClient.clear();
-          resetThemeToBlue();
-          window.location.hash = "";
-          window.location.reload();
-        }}
-      />
-    );
-  }
-
-  if (screen.name === "notification-settings") {
-    return <NotificationSettings onBack={() => setScreen({ name: "profile" })} />;
-  }
-
-  if (screen.name === "privacy-settings") {
-    return <PrivacySettings onBack={() => setScreen({ name: "profile" })} />;
-  }
-
-  if (screen.name === "disclaimers") {
-    return <Disclaimers onBack={() => setScreen({ name: "profile" })} />;
-  }
-
-  if (screen.name === "progress") {
-    return (
-      <Progress
-        onBack={() => setScreen({ name: "home" })}
-        onOpenFeed={() => setScreen({ name: "home" })}
-        onOpenSquad={() => setScreen({ name: "squad" })}
-        onOpenLogWorkout={() => setScreen({ name: "log-workout" })}
-        onOpenProfile={() => setScreen({ name: "profile" })}
-      />
-    );
-  }
+  const ws = workoutSheet;
+  const existingToday = ws ? todaysWorkoutFor(ws.key) : null;
+  const sheetBtn = (on: boolean): React.CSSProperties => ({ width: "100%", textAlign: "left", padding: "14px 14px", marginBottom: 8, borderRadius: 14, background: t.bgInput, border: `1px solid ${on ? t.accent : t.border}`, color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 16 });
 
   return (
-    <Home
-      onOpenLogWorkout={() => setScreen({ name: "log-workout" })}
-      onOpenSquad={() => setScreen({ name: "squad" })}
-      onOpenFeed={() => setScreen({ name: "home" })}
-      onOpenProfile={() => setScreen({ name: "profile" })}
-      onOpenProgress={() => setScreen({ name: "progress" })}
-    />
+    <div style={{ minHeight: "100vh", background: t.bg }}>
+      {scanner.input}
+      {body}
+      {showNav && (
+        <AppNav
+          active={currentTab}
+          onTab={goTab}
+          onAction={(a) => {
+            if (a === "log-workout") setTypePicker(true);
+            else if (a === "scan-meal") scanner.open();
+            else setWeightOpen("manual");
+          }}
+        />
+      )}
+
+      {scanner.busy && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,0.6)", display: "grid", placeItems: "center", color: "#fff", fontWeight: 700 }}>
+          <div style={{ textAlign: "center" }}><FlexinLoader /><div style={{ marginTop: 8 }}>Analyzing your meal…</div></div>
+        </div>
+      )}
+
+      {/* Workout type picker (from the + button) */}
+      <Sheet open={typePicker} onClose={() => setTypePicker(false)} title="What are you training?">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {[...WORKOUT_TYPES, ...(home.data?.customWorkouts || [])].map((w) => (
+            <button key={w.key} onClick={() => { setTypePicker(false); setWorkoutSheet({ key: w.key, name: w.name }); }} style={{ ...sheetBtn(false), marginBottom: 0 }}>{w.name}</button>
+          ))}
+          <button onClick={() => { setTypePicker(false); setCustomPicker(true); }} style={{ ...sheetBtn(false), marginBottom: 0, color: t.accent, border: `1px dashed ${t.accent}` }}>+ Custom</button>
+        </div>
+      </Sheet>
+
+      {/* Custom workouts */}
+      <Sheet open={customPicker} onClose={() => setCustomPicker(false)} title="Custom workouts">
+        {(home.data?.customWorkouts || []).map((c) => (
+          <button key={c.key} onClick={() => { setCustomPicker(false); setWorkoutSheet({ key: c.key, name: c.name }); }} style={sheetBtn(false)}>
+            {c.name}
+            <div style={{ fontSize: 13, color: t.textMuted, fontWeight: 500 }}>{daysAgoLabel(home.data?.lastTrained[c.key], today)}</div>
+          </button>
+        ))}
+        <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+          <input value={customDraft} onChange={(e) => setCustomDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && createCustom()} placeholder="New workout name (e.g. Glutes)" maxLength={60} style={inputStyle(t)} data-testid="custom-name-input" />
+          <button onClick={createCustom} style={{ padding: "0 16px", borderRadius: 12, border: "none", background: t.accent, color: t.accentText, fontWeight: 800, cursor: "pointer" }}>Create</button>
+        </div>
+      </Sheet>
+
+      {/* Complete Workout vs Log Exercises */}
+      <Sheet open={!!ws} onClose={() => setWorkoutSheet(null)} title={ws?.name || ""}>
+        {ws && (
+          <>
+            <div style={{ fontSize: 14, color: t.textMuted, marginBottom: 12 }}>
+              Last trained: {daysAgoLabel(home.data?.lastTrained[ws.key], today)}
+            </div>
+            <button
+              data-testid="sheet-complete"
+              disabled={!!existingToday || completing}
+              onClick={() => completeWorkout(ws)}
+              style={{ ...sheetBtn(!existingToday), opacity: existingToday ? 0.6 : 1, background: existingToday ? t.bgInput : t.accentSoft }}
+            >
+              {existingToday ? "Done today ✓" : completing ? "Logging…" : "Complete Workout"}
+              <div style={{ fontSize: 13, color: t.textMuted, fontWeight: 500 }}>
+                {existingToday ? "Already counted for today" : "Mark it done. No exercises needed."}
+              </div>
+            </button>
+            <button
+              data-testid="sheet-log-exercises"
+              onClick={() => {
+                setWorkoutSheet(null);
+                setScreen({ name: "log-exercises", category: ws, workoutId: existingToday?.id ?? null, back: currentTab });
+              }}
+              style={sheetBtn(false)}
+            >
+              {existingToday ? "Add exercises" : "Log Exercises"}
+              <div style={{ fontSize: 13, color: t.textMuted, fontWeight: 500 }}>
+                {existingToday ? "Add sets, reps and weight to today's workout" : "Track sets, reps, weight and PRs"}
+              </div>
+            </button>
+          </>
+        )}
+      </Sheet>
+
+      <WeightSheet open={!!weightOpen} weekly={weightOpen === "weekly"} current={home.data?.weight.current ?? null} toast={toast}
+        onClose={() => {
+          const wasWeekly = weightOpen === "weekly";
+          setWeightOpen(null);
+          if (wasWeekly && home.data?.checkin.photoDue) setTimeout(() => setPhotoOpen(true), 300);
+        }} />
+      <PhotoCheckinSheet open={photoOpen} onClose={() => setPhotoOpen(false)} toast={toast} />
+      <MealEditor open={!!mealDraft} date={today} draft={mealDraft || undefined} onClose={() => setMealDraft(null)} toast={toast} />
+
+      {toastMsg && (
+        <div style={{ position: "fixed", left: 16, right: 16, bottom: 100, zIndex: 90, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
+          <div style={{ maxWidth: 440, background: t.bgElevated, color: t.text, border: `1px solid ${t.accent}`, boxShadow: `0 0 18px ${t.accentGlow}`, borderRadius: 14, padding: "12px 16px", fontWeight: 700, fontSize: 14, textAlign: "center" }} data-testid="toast">
+            {toastMsg}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

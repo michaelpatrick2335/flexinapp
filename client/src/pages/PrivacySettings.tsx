@@ -17,14 +17,13 @@ const SECTIONS: { title: string; toggles: ToggleDef[] }[] = [
     title: "VISIBILITY",
     toggles: [
       { key: "publicProfile",   label: "Public profile",        description: "Anyone with your invite link can view your stats.", defaultValue: true },
-      { key: "squadVisibility", label: "Visible to squad",      description: "Squadmates see your lifts and Live Activity.",      defaultValue: true },
-      { key: "showLevel",       label: "Show form level",       description: "Display your Level badge on your profile.",         defaultValue: true },
+      { key: "squadVisibility", label: "Visible to squad",      description: "Squad members see your workouts and PRs.",      defaultValue: true },
     ],
   },
   {
     title: "DATA",
     toggles: [
-      { key: "shareForResearch", label: "Share anonymized data", description: "Help improve MAX with anonymous training data.",  defaultValue: false },
+      { key: "shareForResearch", label: "Share anonymized data", description: "Help improve Flexin with anonymous training data.",  defaultValue: false },
       { key: "personalizedAds",  label: "Personalized ads",      description: "Use my activity to tailor in-app promos.",         defaultValue: false },
     ],
   },
