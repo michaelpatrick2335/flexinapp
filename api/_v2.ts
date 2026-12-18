@@ -212,7 +212,7 @@ async function scanMeal(imageDataUrl: string) {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   const m = imageDataUrl.match(/^data:(image\/[a-z+]+);base64,(.+)$/i);
   if (!m) throw Object.assign(new Error("Invalid image"), { status: 400 });
-  if (!apiKey && process.env.OPENAI_API_KEY) return scanMealOpenAI(imageDataUrl);
+  if (process.env.OPENAI_API_KEY && (!apiKey || process.env.MEAL_SCAN_PROVIDER === "openai")) return scanMealOpenAI(imageDataUrl);
   if (!apiKey) throw Object.assign(new Error("Meal scanning isn't set up yet. You can still log the meal manually."), { status: 503 });
   const prompt =
     "You are a nutrition assistant. Identify each visible food in this meal photo, estimate its portion size, " +
@@ -284,14 +284,16 @@ async function scanMeal(imageDataUrl: string) {
   };
 }
 
-// OpenAI fallback (gpt-4o-mini vision, structured JSON output).
+// OpenAI meal scan (default gpt-6-luna; falls back to gpt-4o-mini if the
+// configured model is rejected). Used when OPENAI_API_KEY is set and no
+// Gemini key is configured.
 async function scanMealOpenAI(imageDataUrl: string) {
-  const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+  const call = (model: string) => fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
     body: JSON.stringify({
-      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-      temperature: 0.2,
+      model,
+      ...(model.startsWith("gpt-4") ? { temperature: 0.2 } : {}),
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: 'Return JSON only: {"mealName": string, "notFood": boolean, "items": [{"name": string, "portion": string, "protein": number, "carbs": number, "fat": number, "calories": number}]}. Estimate each visible food with typical USDA values. Be realistic. If the image is not food, return items [] and notFood true.' },
@@ -299,6 +301,12 @@ async function scanMealOpenAI(imageDataUrl: string) {
       ],
     }),
   });
+  const primary = process.env.OPENAI_MODEL || "gpt-6-luna";
+  let resp = await call(primary);
+  if (!resp.ok && (resp.status === 400 || resp.status === 404) && primary !== "gpt-4o-mini") {
+    console.error("[meal-scan] openai model rejected, falling back", primary, resp.status);
+    resp = await call("gpt-4o-mini");
+  }
   const json: any = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     console.error("[meal-scan] openai error", resp.status, JSON.stringify(json).slice(0, 400));
@@ -313,7 +321,7 @@ async function scanMealOpenAI(imageDataUrl: string) {
   const inTok = Number(json?.usage?.prompt_tokens || 0), outTok = Number(json?.usage?.completion_tokens || 0);
   return {
     result: { mealName: String(parsed.mealName || "Meal").slice(0, 80), notFood: !!parsed.notFood, items, isEstimate: true },
-    inTok, outTok, cost: (inTok * 0.15 + outTok * 0.6) / 1_000_000,
+    inTok, outTok, cost: (inTok * 0.15 + outTok * 0.6) / 1_000_000, // conservative upper estimate
   };
 }
 
