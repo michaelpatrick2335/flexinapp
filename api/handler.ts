@@ -3,7 +3,7 @@
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { Pool } from "pg";
-import { handleV2, ensureV2Tables, emitToSquads, detectPRs, normalizeCategory, CATEGORY_LABEL } from "./_v2";
+import { handleV2, ensureV2Tables, emitToSquads, detectPRs, normalizeCategory, CATEGORY_LABEL } from "./_v2.js";
 
 // Muscle activation model (inlined to ensure Vercel bundles it).
 // Source data: client/src/data/muscleContribution.json + MUSCLE_MODEL.md.
@@ -939,6 +939,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         glutes:    ["Hip Thrust", "Glute Bridge", "Romanian Deadlift", "Bulgarian Split Squat", "Cable Kickback", "Sumo Squat", "Walking Lunge", "Step-Up", "Glute Ham Raise"],
         back:      ["Pull-Up", "Lat Pulldown", "Barbell Row", "Seated Cable Row", "T-Bar Row", "Single-Arm Dumbbell Row", "Face Pull", "Straight-Arm Pulldown", "Hyperextension"],
         chest:     ["Bench Press", "Incline Bench Press", "Decline Bench Press", "Dumbbell Press", "Incline Dumbbell Press", "Chest Fly", "Cable Crossover", "Push-Up", "Dumbbell Pullover"],
+        cardio:    ["Treadmill Run", "Incline Walk", "Stationary Bike", "Rowing Machine", "Stair Climber", "Elliptical", "Jump Rope", "Battle Ropes", "Sled Push"],
         custom:    [],
       };
       // User-created custom days (key shaped like `custom-<timestamp>` from
