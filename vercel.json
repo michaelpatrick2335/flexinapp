@@ -197,6 +197,66 @@
       "destination": "/api/handler"
     },
     {
+      "source": "/api/home",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/week",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/weight",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/checkin/skip",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/rest-days",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/workouts",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/exercise-history",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/prs",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/meals",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/meal-scan",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/nutrition-goal",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/transformation",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/transformation/photo",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/squad/encourage",
+      "destination": "/api/handler"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/handler"
+    },
+    {
       "source": "/join/:code",
       "destination": "/join.html"
     },

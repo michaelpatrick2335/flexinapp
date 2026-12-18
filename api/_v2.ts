@@ -1,0 +1,767 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Flexin v2 — "Simple by default. Detailed by choice."
+//
+// New endpoints for the simplified app:
+//   GET    /api/home                 Home screen payload (weight, week, last-trained, nutrition, check-ins)
+//   GET    /api/week?weekStart=      One Mon–Sun week of workouts (for browsing previous weeks)
+//   GET    /api/weight               Weight history
+//   POST   /api/weight               { lbs, localDate }  record a weigh-in
+//   POST   /api/checkin/skip         { kind: "weight" | "photo" } snooze the 7-day prompt
+//   GET    /api/workouts?limit=      Recent workouts (for editing)
+//   PATCH  /api/workouts?id=         Add/replace exercise details on an existing workout (no duplicates)
+//   DELETE /api/workouts?id=
+//   GET    /api/exercise-history?name=  Previous performance for one exercise
+//   GET    /api/prs                  Personal records (best weight per exercise)
+//   GET    /api/meals?date=          Meals + totals for one local day
+//   POST   /api/meals                Save a meal (AI-confirmed or manual)
+//   PATCH  /api/meals?id=            Edit a meal
+//   DELETE /api/meals?id=
+//   POST   /api/meal-scan            { image }  AI estimate (not saved until the user confirms)
+//   PATCH  /api/nutrition-goal       { proteinGoalG }
+//   GET    /api/transformation       Transformation photo timeline (metadata only)
+//   GET    /api/transformation/photo?id=  One photo's image data
+//   POST   /api/transformation       { image, localDate }
+//   DELETE /api/transformation?id=
+//   GET    /api/squad                Real squad payload built from groups/group_activity
+//
+// Workout creation itself stays on POST /api/workout (handler.ts) which now
+// also accepts { mode, localDate, details } and emits squad activity.
+//
+// Nothing here deletes or rewrites legacy data (XP, ranks, scans, avatars).
+// Those columns/tables stay intact; the new UI simply stops showing them.
+// ─────────────────────────────────────────────────────────────────────────────
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { Pool } from "pg";
+import { createHash } from "crypto";
+
+type Ctx = {
+  pool: Pool;
+  req: VercelRequest;
+  res: VercelResponse;
+  path: string;
+  method: string;
+  email: string | null;
+  getOrCreate: (pool: Pool, email: string | null) => Promise<any>;
+};
+
+const MEAL_SCANS_PER_DAY = 20;
+// Gemini 2.5 Flash list pricing (USD per 1M tokens) — used for per-user cost tracking.
+const GEMINI_INPUT_PER_M = 0.3;
+const GEMINI_OUTPUT_PER_M = 2.5;
+
+let v2Ready = false;
+export async function ensureV2Tables(pool: Pool) {
+  if (v2Ready) return;
+  await pool.query(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS protein_goal_g INTEGER;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS weight_prompt_snoozed_until TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_prompt_snoozed_until TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS rest_days JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+    ALTER TABLE workouts ADD COLUMN IF NOT EXISTS local_date TEXT;
+    ALTER TABLE workouts ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'quick';
+    ALTER TABLE workouts ADD COLUMN IF NOT EXISTS details JSONB;
+    ALTER TABLE workouts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+    CREATE INDEX IF NOT EXISTS idx_workouts_user_local_date ON workouts (user_id, local_date);
+
+    ALTER TABLE progress_scans ADD COLUMN IF NOT EXISTS weight_lbs REAL;
+    ALTER TABLE progress_scans ADD COLUMN IF NOT EXISTS local_date TEXT;
+
+    CREATE TABLE IF NOT EXISTS weight_entries (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      lbs REAL NOT NULL,
+      local_date TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_weight_entries_user_time ON weight_entries (user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS meals (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      local_date TEXT NOT NULL,
+      name TEXT NOT NULL,
+      items JSONB NOT NULL DEFAULT '[]'::jsonb,
+      protein_g REAL NOT NULL DEFAULT 0,
+      carbs_g REAL NOT NULL DEFAULT 0,
+      fat_g REAL NOT NULL DEFAULT 0,
+      calories REAL NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'manual',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_meals_user_date ON meals (user_id, local_date);
+
+    CREATE TABLE IF NOT EXISTS ai_usage (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      input_hash TEXT,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      cost_usd REAL NOT NULL DEFAULT 0,
+      result JSONB,
+      ok BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_user_time ON ai_usage (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_hash ON ai_usage (user_id, kind, input_hash);
+  `);
+  v2Ready = true;
+}
+
+// ── date helpers (all dates are the user's LOCAL calendar day, YYYY-MM-DD) ──
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function cleanDate(v: any): string | null {
+  return typeof v === "string" && DATE_RE.test(v) ? v : null;
+}
+function addDays(d: string, n: number): string {
+  const dt = new Date(d + "T12:00:00Z");
+  dt.setUTCDate(dt.getUTCDate() + n);
+  return dt.toISOString().slice(0, 10);
+}
+function daysBetween(a: string, b: string): number {
+  return Math.round((new Date(b + "T12:00:00Z").getTime() - new Date(a + "T12:00:00Z").getTime()) / 86400000);
+}
+function mondayOf(d: string): string {
+  const dow = new Date(d + "T12:00:00Z").getUTCDay(); // 0=Sun
+  return addDays(d, dow === 0 ? -6 : 1 - dow);
+}
+// Workouts created before v2 have no local_date; fall back to the UTC date.
+const WORKOUT_DATE_SQL = "COALESCE(local_date, to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))";
+
+const num = (v: any, max = 100000) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0;
+};
+
+// Canonical workout types shown on Home. Legacy categories map onto them so
+// "last trained" works for history logged in the old app.
+export const WORKOUT_TYPES = ["chest", "back", "legs", "shoulders", "arms", "fullbody", "cardio"] as const;
+export function normalizeCategory(raw: string): string {
+  const c = (raw || "").toLowerCase().replace(/[^a-z]/g, "");
+  if (["chest", "push", "pushday", "chestday"].includes(c)) return "chest";
+  if (["back", "pull", "pullday", "backday"].includes(c)) return "back";
+  if (["legs", "leg", "legday", "lowerbody", "glutes"].includes(c)) return "legs";
+  if (["shoulders", "shoulder", "delts"].includes(c)) return "shoulders";
+  if (["arms", "arm", "armday", "biceps", "triceps"].includes(c)) return "arms";
+  if (["fullbody", "full", "total", "totalbody", "upperbody", "upper"].includes(c)) return "fullbody";
+  if (["cardio", "run", "running", "hiit", "conditioning"].includes(c)) return "cardio";
+  return c.startsWith("custom") ? raw : (raw || "custom");
+}
+
+function sanitizeDetails(raw: any) {
+  // details = { exercises: [{ name, sets: [{ weight, reps }] }] }
+  if (!raw || !Array.isArray(raw.exercises)) return null;
+  const exercises = raw.exercises
+    .slice(0, 40)
+    .map((e: any) => ({
+      name: String(e?.name || "").trim().slice(0, 80),
+      sets: Array.isArray(e?.sets)
+        ? e.sets.slice(0, 30).map((s: any) => ({ weight: num(s?.weight, 5000), reps: Math.round(num(s?.reps, 1000)) }))
+        : [],
+    }))
+    .filter((e: any) => e.name);
+  return { exercises };
+}
+
+async function userId(c: Ctx): Promise<number | null> {
+  if (!c.email) {
+    c.res.status(401).json({ error: "Sign in required" });
+    return null;
+  }
+  const row = await c.getOrCreate(c.pool, c.email);
+  return row.id as number;
+}
+
+async function weekPayload(pool: Pool, uid: number, weekStart: string) {
+  const end = addDays(weekStart, 6);
+  const r = await pool.query(
+    `SELECT id, category, mode, ${WORKOUT_DATE_SQL} AS d
+       FROM workouts WHERE user_id = $1 AND ${WORKOUT_DATE_SQL} BETWEEN $2 AND $3
+      ORDER BY completed_at ASC`,
+    [uid, weekStart, end],
+  );
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(weekStart, i);
+    const ws = r.rows.filter((w: any) => w.d === date);
+    return { date, workouts: ws.map((w: any) => ({ id: w.id, category: normalizeCategory(w.category), mode: w.mode })) };
+  });
+  return { weekStart, weekEnd: end, days, count: r.rows.length, daysTrained: days.filter((d) => d.workouts.length).length };
+}
+
+async function nutritionTotals(pool: Pool, uid: number, date: string) {
+  const r = await pool.query(
+    `SELECT COALESCE(SUM(protein_g),0) p, COALESCE(SUM(carbs_g),0) c, COALESCE(SUM(fat_g),0) f, COALESCE(SUM(calories),0) k, COUNT(*)::int n
+       FROM meals WHERE user_id = $1 AND local_date = $2`,
+    [uid, date],
+  );
+  const x = r.rows[0];
+  return { protein: Math.round(x.p), carbs: Math.round(x.c), fat: Math.round(x.f), calories: Math.round(x.k), mealCount: x.n };
+}
+
+function proteinGoalFor(row: any, currentLbs: number | null): number {
+  if (row.protein_goal_g) return row.protein_goal_g;
+  // Default: ~0.8 g per lb of body weight, rounded to 5 g; 150 g if unknown.
+  if (currentLbs && currentLbs > 60) return Math.round((currentLbs * 0.8) / 5) * 5;
+  return 150;
+}
+
+// ── Gemini meal scan ─────────────────────────────────────────────────────────
+async function scanMeal(imageDataUrl: string) {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey) throw Object.assign(new Error("Meal scanning isn't set up yet. You can still log the meal manually."), { status: 503 });
+  const m = imageDataUrl.match(/^data:(image\/[a-z+]+);base64,(.+)$/i);
+  if (!m) throw Object.assign(new Error("Invalid image"), { status: 400 });
+  const prompt =
+    "You are a nutrition assistant. Identify each visible food in this meal photo, estimate its portion size, " +
+    "and estimate protein, carbohydrates, fat (grams) and calories for each item using typical USDA values. " +
+    "Be realistic, not optimistic. If the image is not food, return an empty items array and set notFood true.";
+  const body = {
+    contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: m[1], data: m[2] } }] }],
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          mealName: { type: "STRING" },
+          notFood: { type: "BOOLEAN" },
+          items: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                name: { type: "STRING" },
+                portion: { type: "STRING" },
+                protein: { type: "NUMBER" },
+                carbs: { type: "NUMBER" },
+                fat: { type: "NUMBER" },
+                calories: { type: "NUMBER" },
+              },
+              required: ["name", "portion", "protein", "carbs", "fat", "calories"],
+            },
+          },
+        },
+        required: ["mealName", "items"],
+      },
+    },
+  };
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 40000);
+  let resp: Response;
+  try {
+    resp = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+  const json: any = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    console.error("[meal-scan] gemini error", resp.status, JSON.stringify(json).slice(0, 400));
+    throw Object.assign(new Error("The meal scanner is busy. Try again or log it manually."), { status: 502 });
+  }
+  const textOut = json?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || "").join("") || "{}";
+  let parsed: any = {};
+  try { parsed = JSON.parse(textOut); } catch { parsed = { mealName: "Meal", items: [] }; }
+  const items = (Array.isArray(parsed.items) ? parsed.items : []).slice(0, 15).map((i: any) => ({
+    name: String(i.name || "Food").slice(0, 60),
+    portion: String(i.portion || "").slice(0, 40),
+    protein: Math.round(num(i.protein, 500)),
+    carbs: Math.round(num(i.carbs, 1000)),
+    fat: Math.round(num(i.fat, 500)),
+    calories: Math.round(num(i.calories, 6000)),
+  }));
+  const usage = json?.usageMetadata || {};
+  const inTok = Number(usage.promptTokenCount || 0);
+  const outTok = Number(usage.candidatesTokenCount || 0) + Number(usage.thoughtsTokenCount || 0);
+  return {
+    result: { mealName: String(parsed.mealName || "Meal").slice(0, 80), notFood: !!parsed.notFood, items, isEstimate: true },
+    inTok,
+    outTok,
+    cost: (inTok * GEMINI_INPUT_PER_M + outTok * GEMINI_OUTPUT_PER_M) / 1_000_000,
+  };
+}
+
+// ── Squad (real groups) ─────────────────────────────────────────────────────
+function activityText(type: string, payload: any, name: string): string {
+  const first = (name || "Someone").split(" ")[0];
+  switch (type) {
+    case "workout_complete": {
+      const label = payload?.label || "a workout";
+      return `${first} completed ${label}`;
+    }
+    case "pr":
+      return `${first} hit a ${payload?.weight} lb ${payload?.exercise} PR`;
+    case "week_milestone":
+      return `${first} completed ${payload?.count} workouts this week`;
+    case "encouragement":
+      return `${first} sent ${payload?.toName ? payload.toName.split(" ")[0] : "the squad"} some encouragement`;
+    default:
+      return "";
+  }
+}
+const VISIBLE_ACTIVITY = ["workout_complete", "pr", "week_milestone", "encouragement"];
+
+async function squadPayload(c: Ctx, uid: number, today: string) {
+  const { pool } = c;
+  const me = (await pool.query("SELECT id, name, active_group_id, rest_days FROM users WHERE id = $1", [uid])).rows[0];
+  const groups = (
+    await pool.query(
+      `SELECT g.id, g.name, g.join_code, (SELECT COUNT(*)::int FROM group_members x WHERE x.group_id = g.id) AS member_count
+         FROM groups g JOIN group_members gm ON gm.group_id = g.id WHERE gm.user_id = $1 ORDER BY g.created_at ASC`,
+      [uid],
+    )
+  ).rows;
+  let activeId: number | null = me.active_group_id;
+  if (!groups.find((g: any) => g.id === activeId)) activeId = groups[0]?.id ?? null;
+  const weekStart = mondayOf(today);
+  if (!activeId) {
+    return { groups: [], active: null, members: [], activity: [], reminders: [], weekStart };
+  }
+  const membersRes = await pool.query(
+    `SELECT u.id, u.name, u.profile_pic, u.rest_days,
+            (SELECT COUNT(*)::int FROM workouts w WHERE w.user_id = u.id AND ${WORKOUT_DATE_SQL.replace(/local_date|completed_at/g, (m) => "w." + m)} BETWEEN $2 AND $3) AS week_count,
+            (SELECT MAX(${WORKOUT_DATE_SQL.replace(/local_date|completed_at/g, (m) => "w." + m)}) FROM workouts w WHERE w.user_id = u.id) AS last_date
+       FROM group_members gm JOIN users u ON u.id = gm.user_id
+      WHERE gm.group_id = $1 ORDER BY u.name ASC`,
+    [activeId, weekStart, addDays(weekStart, 6)],
+  );
+  const dowName = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(today + "T12:00:00Z").getUTCDay()];
+  const members = membersRes.rows.map((m: any) => {
+    const daysSince = m.last_date ? daysBetween(m.last_date, today) : null;
+    const restToday = Array.isArray(m.rest_days) && m.rest_days.includes(dowName);
+    return {
+      id: m.id,
+      name: m.name || "Member",
+      avatarUrl: m.profile_pic && String(m.profile_pic).length < 400_000 ? m.profile_pic : null,
+      weekCount: m.week_count,
+      lastWorkoutDate: m.last_date,
+      daysSinceWorkout: daysSince,
+      restToday,
+      isMe: m.id === uid,
+    };
+  });
+  const actRes = await pool.query(
+    `SELECT a.id, a.user_id, a.activity_type, a.payload, a.created_at, u.name,
+            COALESCE((SELECT json_agg(json_build_object('icon', r.icon, 'userId', r.user_id)) FROM activity_reactions r WHERE r.activity_id = a.id), '[]') AS reactions
+       FROM group_activity a JOIN users u ON u.id = a.user_id
+      WHERE a.group_id = $1 AND a.activity_type = ANY($2)
+      ORDER BY a.created_at DESC LIMIT 40`,
+    [activeId, VISIBLE_ACTIVITY],
+  );
+  const activity = actRes.rows
+    .map((a: any) => ({
+      id: a.id,
+      userId: a.user_id,
+      name: a.name || "Member",
+      type: a.activity_type,
+      text: activityText(a.activity_type, a.payload, a.name),
+      createdAt: a.created_at,
+      reactions: a.reactions,
+    }))
+    .filter((a: any) => a.text);
+  // Accountability reminders: members 4+ days without a workout, unless today is a scheduled rest day.
+  const reminders = members
+    .filter((m: any) => !m.isMe && !m.restToday && (m.daysSinceWorkout === null || m.daysSinceWorkout >= 4))
+    .map((m: any) => ({
+      memberId: m.id,
+      name: m.name,
+      text:
+        m.daysSinceWorkout === null
+          ? `${m.name.split(" ")[0]} hasn't logged a workout yet. Send some encouragement.`
+          : `${m.name.split(" ")[0]} hasn't logged a workout in ${m.daysSinceWorkout} days.`,
+    }));
+  const active = groups.find((g: any) => g.id === activeId);
+  return {
+    groups: groups.map((g: any) => ({ id: g.id, name: g.name, joinCode: g.join_code, memberCount: g.member_count })),
+    active: { id: active.id, name: active.name, joinCode: active.join_code, memberCount: active.member_count },
+    members,
+    activity,
+    reminders,
+    weekStart,
+    squadWeekTotal: members.reduce((s: number, m: any) => s + m.weekCount, 0),
+  };
+}
+
+export async function emitToSquads(pool: Pool, uid: number, type: string, payload: any) {
+  const ms = await pool.query("SELECT group_id FROM group_members WHERE user_id = $1", [uid]);
+  for (const m of ms.rows) {
+    await pool.query(
+      "INSERT INTO group_activity (group_id, user_id, activity_type, payload, bananas_earned) VALUES ($1,$2,$3,$4::jsonb,0)",
+      [m.group_id, uid, type, JSON.stringify(payload)],
+    );
+  }
+}
+
+// Compute new PRs in a workout's details vs. the user's history (excluding this workout).
+export async function detectPRs(pool: Pool, uid: number, workoutId: number, details: any) {
+  const prs: { exercise: string; weight: number }[] = [];
+  if (!details?.exercises) return prs;
+  for (const ex of details.exercises) {
+    const best = Math.max(0, ...ex.sets.map((s: any) => Number(s.weight) || 0));
+    if (!best) continue;
+    const r = await pool.query(
+      `SELECT COALESCE(MAX((s->>'weight')::float), 0) AS prev
+         FROM workouts w, jsonb_array_elements(COALESCE(w.details->'exercises','[]'::jsonb)) e, jsonb_array_elements(e->'sets') s
+        WHERE w.user_id = $1 AND w.id <> $2 AND lower(e->>'name') = lower($3)`,
+      [uid, workoutId, ex.name],
+    );
+    const prev = Number(r.rows[0]?.prev || 0);
+    if (best > prev) prs.push({ exercise: ex.name, weight: best });
+  }
+  return prs;
+}
+
+export const CATEGORY_LABEL: Record<string, string> = {
+  chest: "Chest Day", back: "Back Day", legs: "Leg Day", shoulders: "Shoulder Day",
+  arms: "Arm Day", fullbody: "a Full Body workout", cardio: "Cardio",
+};
+
+// ── Router ──────────────────────────────────────────────────────────────────
+export async function handleV2(c: Ctx): Promise<boolean> {
+  const { pool, req, res, path, method } = c;
+  const q = (req.query || {}) as Record<string, any>;
+  const body = (req.body || {}) as Record<string, any>;
+  const today = cleanDate(q.date) || cleanDate(body.localDate) || new Date().toISOString().slice(0, 10);
+
+  const routes = [
+    "/home", "/week", "/weight", "/checkin/skip", "/workouts", "/exercise-history", "/prs",
+    "/meals", "/meal-scan", "/nutrition-goal", "/transformation", "/transformation/photo", "/squad",
+    "/squad/encourage", "/rest-days",
+  ];
+  if (!routes.includes(path)) return false;
+  await ensureV2Tables(pool);
+  const uid = await userId(c);
+  if (uid === null) return true;
+
+  // ── GET /home ──
+  if (path === "/home" && method === "GET") {
+    const row = (await pool.query("SELECT * FROM users WHERE id = $1", [uid])).rows[0];
+    const wRes = await pool.query(
+      "SELECT lbs, local_date FROM weight_entries WHERE user_id = $1 ORDER BY local_date DESC, created_at DESC LIMIT 12",
+      [uid],
+    );
+    const history = wRes.rows.map((w: any) => ({ lbs: Number(w.lbs), date: w.local_date })).reverse();
+    const current = history.length ? history[history.length - 1].lbs : row.weight_lbs ? Number(row.weight_lbs) : null;
+    const previous = history.length > 1 ? history[history.length - 2].lbs : null;
+    const lastWeighIn = history.length ? history[history.length - 1].date : null;
+
+    const ltRes = await pool.query(
+      `SELECT category, MAX(${WORKOUT_DATE_SQL}) AS d FROM workouts WHERE user_id = $1 GROUP BY category`,
+      [uid],
+    );
+    const lastTrained: Record<string, string> = {};
+    for (const r of ltRes.rows) {
+      const k = normalizeCategory(r.category);
+      if (!lastTrained[k] || r.d > lastTrained[k]) lastTrained[k] = r.d;
+    }
+    const customs = (
+      await pool.query("SELECT key, name FROM custom_workout_days WHERE user_id = $1 ORDER BY created_at ASC", [uid])
+    ).rows;
+
+    const lastPhoto = (
+      await pool.query(
+        `SELECT COALESCE(local_date, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD')) d FROM progress_scans WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [uid],
+      )
+    ).rows[0]?.d || null;
+    const weightDue = (!lastWeighIn || daysBetween(lastWeighIn, today) >= 7) && !(row.weight_prompt_snoozed_until && row.weight_prompt_snoozed_until > today);
+    const photoDue = (!lastPhoto || daysBetween(lastPhoto, today) >= 7) && !(row.photo_prompt_snoozed_until && row.photo_prompt_snoozed_until > today);
+
+    const nutrition = await nutritionTotals(pool, uid, today);
+    return res.json({
+      user: {
+        name: row.name || "",
+        profilePic: row.profile_pic || null,
+        sex: row.sex || null,
+      },
+      weight: { current, previous, change: current != null && previous != null ? Math.round((current - previous) * 10) / 10 : null, history, lastWeighIn },
+      week: await weekPayload(pool, uid, mondayOf(today)),
+      lastTrained,
+      customWorkouts: customs,
+      nutrition: { ...nutrition, proteinGoal: proteinGoalFor(row, current) },
+      checkin: { weightDue, photoDue, lastPhoto },
+      today,
+    }), true;
+  }
+
+  // ── GET /week ──
+  if (path === "/week" && method === "GET") {
+    const ws = cleanDate(q.weekStart) || mondayOf(today);
+    return res.json(await weekPayload(pool, uid, mondayOf(ws))), true;
+  }
+
+  // ── /weight ──
+  if (path === "/weight") {
+    if (method === "GET") {
+      const r = await pool.query(
+        "SELECT id, lbs, local_date FROM weight_entries WHERE user_id = $1 ORDER BY local_date DESC, created_at DESC LIMIT 200",
+        [uid],
+      );
+      return res.json({ entries: r.rows.map((w: any) => ({ id: w.id, lbs: Number(w.lbs), date: w.local_date })) }), true;
+    }
+    if (method === "POST") {
+      const lbs = Number(body.lbs);
+      if (!Number.isFinite(lbs) || lbs < 50 || lbs > 1000) return res.status(400).json({ error: "Enter a weight between 50 and 1000 lbs" }), true;
+      // One entry per day: re-weighing the same day replaces it.
+      await pool.query("DELETE FROM weight_entries WHERE user_id = $1 AND local_date = $2", [uid, today]);
+      await pool.query("INSERT INTO weight_entries (user_id, lbs, local_date) VALUES ($1,$2,$3)", [uid, Math.round(lbs * 10) / 10, today]);
+      await pool.query("UPDATE users SET weight_lbs = $1, weight_prompt_snoozed_until = NULL WHERE id = $2", [lbs, uid]);
+      return res.json({ ok: true }), true;
+    }
+    if (method === "DELETE") {
+      await pool.query("DELETE FROM weight_entries WHERE user_id = $1 AND id = $2", [uid, Number(q.id)]);
+      return res.json({ ok: true }), true;
+    }
+  }
+
+  // ── POST /checkin/skip ──
+  if (path === "/checkin/skip" && method === "POST") {
+    const until = addDays(today, 7);
+    if (body.kind === "weight") await pool.query("UPDATE users SET weight_prompt_snoozed_until = $1 WHERE id = $2", [until, uid]);
+    else if (body.kind === "photo") await pool.query("UPDATE users SET photo_prompt_snoozed_until = $1 WHERE id = $2", [until, uid]);
+    else return res.status(400).json({ error: "kind must be weight or photo" }), true;
+    return res.json({ ok: true, snoozedUntil: until }), true;
+  }
+
+  // ── /rest-days ──
+  if (path === "/rest-days") {
+    if (method === "PATCH" || method === "POST") {
+      const valid = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+      const days = (Array.isArray(body.days) ? body.days : []).filter((d: any) => valid.includes(d));
+      await pool.query("UPDATE users SET rest_days = $1::jsonb WHERE id = $2", [JSON.stringify(days), uid]);
+      return res.json({ ok: true, days }), true;
+    }
+    const r = await pool.query("SELECT rest_days FROM users WHERE id = $1", [uid]);
+    return res.json({ days: r.rows[0]?.rest_days || [] }), true;
+  }
+
+  // ── /workouts ──
+  if (path === "/workouts") {
+    if (method === "GET") {
+      if (q.id) {
+        const r = await pool.query(
+          `SELECT id, category, mode, details, ${WORKOUT_DATE_SQL} AS d, completed_at FROM workouts WHERE user_id = $1 AND id = $2`,
+          [uid, Number(q.id)],
+        );
+        if (!r.rows.length) return res.status(404).json({ error: "Workout not found" }), true;
+        const w = r.rows[0];
+        return res.json({ workout: { id: w.id, category: normalizeCategory(w.category), rawCategory: w.category, mode: w.mode, details: w.details, date: w.d, completedAt: w.completed_at } }), true;
+      }
+      const limit = Math.min(100, Math.max(1, Number(q.limit) || 30));
+      const r = await pool.query(
+        `SELECT id, category, mode, details, ${WORKOUT_DATE_SQL} AS d, completed_at FROM workouts WHERE user_id = $1 ORDER BY completed_at DESC LIMIT $2`,
+        [uid, limit],
+      );
+      return res.json({
+        workouts: r.rows.map((w: any) => ({ id: w.id, category: normalizeCategory(w.category), rawCategory: w.category, mode: w.mode, details: w.details, date: w.d, completedAt: w.completed_at })),
+      }), true;
+    }
+    if (method === "PATCH") {
+      const id = Number(q.id || body.id);
+      const details = sanitizeDetails(body.details);
+      if (!details) return res.status(400).json({ error: "details.exercises required" }), true;
+      const r = await pool.query(
+        `UPDATE workouts SET details = $1::jsonb, mode = 'detailed', updated_at = NOW(),
+                exercise_names = $2::jsonb
+          WHERE user_id = $3 AND id = $4 RETURNING id`,
+        [JSON.stringify(details), JSON.stringify(details.exercises.map((e: any) => e.name)), uid, id],
+      );
+      if (!r.rows.length) return res.status(404).json({ error: "Workout not found" }), true;
+      const prs = await detectPRs(pool, uid, id, details);
+      for (const p of prs) await emitToSquads(pool, uid, "pr", p).catch(() => {});
+      return res.json({ ok: true, id, prs }), true;
+    }
+    if (method === "DELETE") {
+      await pool.query("DELETE FROM workouts WHERE user_id = $1 AND id = $2", [uid, Number(q.id)]);
+      return res.json({ ok: true }), true;
+    }
+  }
+
+  // ── GET /exercise-history ──
+  if (path === "/exercise-history" && method === "GET") {
+    const name = String(q.name || "").trim();
+    if (!name) return res.json({ sessions: [] }), true;
+    const r = await pool.query(
+      `SELECT w.id, ${WORKOUT_DATE_SQL.replace(/local_date|completed_at/g, (m) => "w." + m)} AS d, e->'sets' AS sets
+         FROM workouts w, jsonb_array_elements(COALESCE(w.details->'exercises','[]'::jsonb)) e
+        WHERE w.user_id = $1 AND lower(e->>'name') = lower($2)
+        ORDER BY w.completed_at DESC LIMIT 5`,
+      [uid, name],
+    );
+    const best = Math.max(0, ...r.rows.flatMap((x: any) => (x.sets || []).map((s: any) => Number(s.weight) || 0)));
+    return res.json({ sessions: r.rows.map((x: any) => ({ workoutId: x.id, date: x.d, sets: x.sets })), best }), true;
+  }
+
+  // ── GET /prs ──
+  if (path === "/prs" && method === "GET") {
+    const r = await pool.query(
+      `SELECT DISTINCT ON (lower(e->>'name')) e->>'name' AS name, (s->>'weight')::float AS weight, (s->>'reps')::int AS reps,
+              ${WORKOUT_DATE_SQL.replace(/local_date|completed_at/g, (m) => "w." + m)} AS d
+         FROM workouts w, jsonb_array_elements(COALESCE(w.details->'exercises','[]'::jsonb)) e, jsonb_array_elements(e->'sets') s
+        WHERE w.user_id = $1 AND (s->>'weight')::float > 0
+        ORDER BY lower(e->>'name'), (s->>'weight')::float DESC, (s->>'reps')::int DESC`,
+      [uid],
+    );
+    return res.json({ prs: r.rows.map((p: any) => ({ exercise: p.name, weight: p.weight, reps: p.reps, date: p.d })) }), true;
+  }
+
+  // ── /meals ──
+  if (path === "/meals") {
+    if (method === "GET") {
+      const r = await pool.query(
+        "SELECT id, name, items, protein_g, carbs_g, fat_g, calories, source, created_at FROM meals WHERE user_id = $1 AND local_date = $2 ORDER BY created_at ASC",
+        [uid, today],
+      );
+      const row = (await pool.query("SELECT protein_goal_g, weight_lbs FROM users WHERE id = $1", [uid])).rows[0];
+      return res.json({
+        date: today,
+        meals: r.rows.map((m: any) => ({ id: m.id, name: m.name, items: m.items, protein: Math.round(m.protein_g), carbs: Math.round(m.carbs_g), fat: Math.round(m.fat_g), calories: Math.round(m.calories), source: m.source, createdAt: m.created_at })),
+        totals: await nutritionTotals(pool, uid, today),
+        proteinGoal: proteinGoalFor(row, row.weight_lbs ? Number(row.weight_lbs) : null),
+      }), true;
+    }
+    if (method === "POST" || method === "PATCH") {
+      const name = String(body.name || "Meal").trim().slice(0, 80) || "Meal";
+      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 20).map((i: any) => ({
+        name: String(i?.name || "").slice(0, 60), portion: String(i?.portion || "").slice(0, 40),
+        protein: num(i?.protein, 500), carbs: num(i?.carbs, 1000), fat: num(i?.fat, 500), calories: num(i?.calories, 6000),
+      }));
+      const sum = (k: string) => items.reduce((s: number, i: any) => s + i[k], 0);
+      const p = items.length ? sum("protein") : num(body.protein, 500);
+      const cb = items.length ? sum("carbs") : num(body.carbs, 1000);
+      const f = items.length ? sum("fat") : num(body.fat, 500);
+      const k = items.length ? sum("calories") : body.calories != null && body.calories !== "" ? num(body.calories, 6000) : Math.round(p * 4 + cb * 4 + f * 9);
+      const source = body.source === "ai" ? "ai" : "manual";
+      if (method === "PATCH") {
+        const r = await pool.query(
+          "UPDATE meals SET name=$1, items=$2::jsonb, protein_g=$3, carbs_g=$4, fat_g=$5, calories=$6 WHERE user_id=$7 AND id=$8 RETURNING id",
+          [name, JSON.stringify(items), p, cb, f, k, uid, Number(q.id || body.id)],
+        );
+        if (!r.rows.length) return res.status(404).json({ error: "Meal not found" }), true;
+        return res.json({ ok: true }), true;
+      }
+      const r = await pool.query(
+        "INSERT INTO meals (user_id, local_date, name, items, protein_g, carbs_g, fat_g, calories, source) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) RETURNING id",
+        [uid, today, name, JSON.stringify(items), p, cb, f, k, source],
+      );
+      return res.json({ ok: true, id: r.rows[0].id, totals: await nutritionTotals(pool, uid, today) }), true;
+    }
+    if (method === "DELETE") {
+      await pool.query("DELETE FROM meals WHERE user_id = $1 AND id = $2", [uid, Number(q.id)]);
+      return res.json({ ok: true }), true;
+    }
+  }
+
+  // ── POST /meal-scan ──
+  if (path === "/meal-scan" && method === "POST") {
+    const image = String(body.image || "");
+    if (!image.startsWith("data:image/")) return res.status(400).json({ error: "Invalid image" }), true;
+    if (image.length > 4_000_000) return res.status(413).json({ error: "Photo too large" }), true;
+    const hash = createHash("sha256").update(image).digest("hex");
+    // Same photo already scanned? Return the cached result instead of paying again.
+    const cached = await pool.query(
+      "SELECT result FROM ai_usage WHERE user_id = $1 AND kind = 'meal_scan' AND input_hash = $2 AND ok = TRUE AND result IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+      [uid, hash],
+    );
+    if (cached.rows.length) return res.json({ ...cached.rows[0].result, cached: true }), true;
+    const used = await pool.query(
+      "SELECT COUNT(*)::int n FROM ai_usage WHERE user_id = $1 AND kind = 'meal_scan' AND created_at > NOW() - INTERVAL '24 hours'",
+      [uid],
+    );
+    if (used.rows[0].n >= MEAL_SCANS_PER_DAY) {
+      return res.status(429).json({ error: `You've hit today's limit of ${MEAL_SCANS_PER_DAY} meal scans. You can still log meals manually.` }), true;
+    }
+    try {
+      const out = await scanMeal(image);
+      await pool.query(
+        "INSERT INTO ai_usage (user_id, kind, input_hash, input_tokens, output_tokens, cost_usd, result, ok) VALUES ($1,'meal_scan',$2,$3,$4,$5,$6::jsonb,TRUE)",
+        [uid, hash, out.inTok, out.outTok, out.cost, JSON.stringify(out.result)],
+      );
+      return res.json(out.result), true;
+    } catch (e: any) {
+      await pool.query("INSERT INTO ai_usage (user_id, kind, input_hash, ok) VALUES ($1,'meal_scan',$2,FALSE)", [uid, hash]).catch(() => {});
+      return res.status(e?.status || 500).json({ error: e?.message || "Scan failed" }), true;
+    }
+  }
+
+  // ── PATCH /nutrition-goal ──
+  if (path === "/nutrition-goal" && (method === "PATCH" || method === "POST")) {
+    const g = Math.round(Number(body.proteinGoalG));
+    if (!Number.isFinite(g) || g < 20 || g > 500) return res.status(400).json({ error: "Protein goal must be 20–500 g" }), true;
+    await pool.query("UPDATE users SET protein_goal_g = $1 WHERE id = $2", [g, uid]);
+    return res.json({ ok: true, proteinGoal: g }), true;
+  }
+
+  // ── /transformation ── (reuses progress_scans; photos are private to the owner)
+  if (path === "/transformation/photo" && method === "GET") {
+    const r = await pool.query("SELECT photo FROM progress_scans WHERE user_id = $1 AND id = $2", [uid, Number(q.id)]);
+    if (!r.rows.length) return res.status(404).json({ error: "Photo not found" }), true;
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    return res.json({ id: Number(q.id), image: r.rows[0].photo }), true;
+  }
+  if (path === "/transformation") {
+    if (method === "GET") {
+      const r = await pool.query(
+        `SELECT p.id, COALESCE(p.local_date, to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD')) AS d, p.weight_lbs, p.created_at
+           FROM progress_scans p WHERE p.user_id = $1 ORDER BY p.created_at ASC`,
+        [uid],
+      );
+      // Attach the weigh-in closest to each photo date when the photo itself has none.
+      const ws = (await pool.query("SELECT lbs, local_date FROM weight_entries WHERE user_id = $1", [uid])).rows;
+      const photos = r.rows.map((p: any) => {
+        let w = p.weight_lbs ? Number(p.weight_lbs) : null;
+        if (w == null && ws.length) {
+          const near = ws.map((x: any) => ({ lbs: Number(x.lbs), gap: Math.abs(daysBetween(x.local_date, p.d)) })).sort((a: any, b: any) => a.gap - b.gap)[0];
+          if (near.gap <= 3) w = near.lbs;
+        }
+        return { id: p.id, date: p.d, weightLbs: w };
+      });
+      return res.json({ photos }), true;
+    }
+    if (method === "POST") {
+      const image = String(body.image || "");
+      if (!image.startsWith("data:image/")) return res.status(400).json({ error: "Invalid image" }), true;
+      if (image.length > 3_000_000) return res.status(413).json({ error: "Photo too large" }), true;
+      const w = (await pool.query("SELECT lbs FROM weight_entries WHERE user_id = $1 AND local_date = $2 LIMIT 1", [uid, today])).rows[0];
+      const r = await pool.query(
+        "INSERT INTO progress_scans (user_id, photo, status, local_date, weight_lbs) VALUES ($1,$2,'saved',$3,$4) RETURNING id",
+        [uid, image, today, w ? Number(w.lbs) : null],
+      );
+      await pool.query("UPDATE users SET photo_prompt_snoozed_until = NULL WHERE id = $1", [uid]);
+      return res.json({ ok: true, id: r.rows[0].id }), true;
+    }
+    if (method === "DELETE") {
+      // Deleting a transformation photo is an explicit user action on their own photo.
+      await pool.query("DELETE FROM progress_scans WHERE user_id = $1 AND id = $2", [uid, Number(q.id)]);
+      return res.json({ ok: true }), true;
+    }
+  }
+
+  // ── GET /squad ── real squad built from groups
+  if (path === "/squad" && method === "GET") {
+    return res.json(await squadPayload(c, uid, today)), true;
+  }
+
+  // ── POST /squad/encourage ──
+  if (path === "/squad/encourage" && method === "POST") {
+    const toId = Number(body.memberId);
+    const shared = await pool.query(
+      `SELECT a.group_id FROM group_members a JOIN group_members b ON a.group_id = b.group_id WHERE a.user_id = $1 AND b.user_id = $2 LIMIT 1`,
+      [uid, toId],
+    );
+    if (!shared.rows.length) return res.status(403).json({ error: "Not in your squad" }), true;
+    const to = (await pool.query("SELECT name FROM users WHERE id = $1", [toId])).rows[0];
+    await pool.query(
+      "INSERT INTO notifications (recipient_user_id, sender_user_id, type, payload) VALUES ($1,$2,'encouragement',$3::jsonb)",
+      [toId, uid, JSON.stringify({ message: String(body.message || "Let's go! Get a workout in today.").slice(0, 140) })],
+    );
+    await pool.query(
+      "INSERT INTO group_activity (group_id, user_id, activity_type, payload, bananas_earned) VALUES ($1,$2,'encouragement',$3::jsonb,0)",
+      [shared.rows[0].group_id, uid, JSON.stringify({ toName: to?.name || "" })],
+    );
+    return res.json({ ok: true }), true;
+  }
+
+  return false;
+}

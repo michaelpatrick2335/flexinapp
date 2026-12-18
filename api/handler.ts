@@ -3,6 +3,7 @@
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { Pool } from "pg";
+import { handleV2, ensureV2Tables, emitToSquads, detectPRs, normalizeCategory, CATEGORY_LABEL } from "./_v2";
 
 // Muscle activation model (inlined to ensure Vercel bundles it).
 // Source data: client/src/data/muscleContribution.json + MUSCLE_MODEL.md.
@@ -495,6 +496,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     await ensureTables(pool);
     const email = getEmail(req);
+
+    // ── Flexin v2 simplified-app routes (home, weight, meals, squad, ...) ──
+    if (await handleV2({ pool, req, res, path, method, email, getOrCreate })) return;
 
     // ── GET /api/user ────────────────────────────────────────────────────────
     if (path === "/user" || path === "" || path === "/") {
@@ -1084,19 +1088,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (path === "/workout") {
       if (method !== "POST") return res.status(405).json({ error: "Method not allowed" });
       if (!email) return res.status(401).json({ error: "Sign in required" });
-      const body = (req.body || {}) as { category?: string; exerciseNames?: string[]; durationSeconds?: number; notes?: string | null };
+      const body = (req.body || {}) as { category?: string; exerciseNames?: string[]; durationSeconds?: number; notes?: string | null; mode?: string; localDate?: string; details?: any };
+      await ensureV2Tables(pool);
       const row = await getOrCreate(pool, email);
       const user = rowToUser(row);
       const category = (body.category || "").trim() || "custom";
       const names = Array.isArray(body.exerciseNames) ? body.exerciseNames.filter((s) => typeof s === "string" && s.trim()) : [];
       const durationSeconds = Number.isFinite(body.durationSeconds) ? Math.max(0, Math.floor(body.durationSeconds as number)) : 0;
       const notes = typeof body.notes === "string" ? body.notes : null;
+      const localDate = typeof body.localDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.localDate) ? body.localDate : new Date().toISOString().slice(0, 10);
+      const details = body.details && Array.isArray(body.details.exercises) ? body.details : null;
+      const mode = details ? "detailed" : body.mode === "detailed" ? "detailed" : "quick";
       const insertRes = await pool.query(
-        `INSERT INTO workouts (user_id, category, exercise_names, duration_seconds, notes, completed_at)
-         VALUES ($1, $2, $3::jsonb, $4, $5, NOW())
+        `INSERT INTO workouts (user_id, category, exercise_names, duration_seconds, notes, completed_at, local_date, mode, details)
+         VALUES ($1, $2, $3::jsonb, $4, $5, NOW(), $6, $7, $8::jsonb)
          RETURNING id, category, exercise_names, duration_seconds, completed_at`,
-        [user.id, category, JSON.stringify(names), durationSeconds, notes]
+        [user.id, category, JSON.stringify(names), durationSeconds, notes, localDate, mode, details ? JSON.stringify(details) : null]
       );
+      // Post to every squad the user belongs to, plus any new PRs.
+      let prs: { exercise: string; weight: number }[] = [];
+      try {
+        const norm = normalizeCategory(category);
+        const label = CATEGORY_LABEL[norm] || (category.startsWith("custom") ? "a workout" : category);
+        await emitToSquads(pool, user.id, "workout_complete", { category: norm, label });
+        if (details) {
+          prs = await detectPRs(pool, user.id, insertRes.rows[0].id, details);
+          for (const p of prs) await emitToSquads(pool, user.id, "pr", p);
+        }
+      } catch (e) { console.error("[workout squad emit] failed", e); }
 
       // ── XP award: every workout earns XP, with level-up cascade ──
       const XP_PER_WORKOUT = 25;
@@ -1152,6 +1171,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         workout: insertRes.rows[0],
         category,
         exerciseCount: names.length,
+        prs,
         loggedAt: insertRes.rows[0].completed_at,
         xpAwarded: XP_PER_WORKOUT,
         leveledUp,
