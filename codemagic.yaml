@@ -200,8 +200,11 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
-        # Auto-upload to TestFlight so we can install on the iPhone
-        submit_to_testflight: true
+        # The build is always uploaded to App Store Connect, which makes it
+        # available to INTERNAL TestFlight testers automatically.
+        # submit_to_testflight=true would also submit it to external Beta App
+        # Review (needs Test Information filled in), so keep it off.
+        submit_to_testflight: false
         # Don't submit to App Store review automatically — flip this true when ready
         submit_to_app_store: false
       email:
