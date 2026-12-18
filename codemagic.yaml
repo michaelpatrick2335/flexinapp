@@ -25,7 +25,8 @@ workflows:
         # variables (do not commit the key here). Required for In-App Purchase.
         # VITE_REVENUECAT_IOS_KEY: "appl_xxxxxxxxxxxxxxxxxxxxx"
       node: 22.11.0
-      xcode: latest
+      # Pinned: 'latest' moved to Xcode 27.2, which failed to archive this project.
+      xcode: 26.4
       # Capacitor 8 uses Swift Package Manager, not CocoaPods — no cocoapods env needed
     triggering:
       events:
@@ -227,7 +228,8 @@ workflows:
           # directly (no .xcworkspace exists). Absolute path via \$CM_BUILD_DIR.
           xcode-project build-ipa \
             --project "$CM_BUILD_DIR/ios/App/App.xcodeproj" \
-            --scheme App
+            --scheme App \
+          || { echo "==== Xcode errors ===="; grep -h -E "error:|\*\* ARCHIVE FAILED|Code Signing Error|requires a provisioning profile" /tmp/xcodebuild_logs/*.log | sort -u | head -60; exit 1; }
     artifacts:
       # xcode-project build-ipa writes to $CM_BUILD_DIR/build/ios/ipa/App.ipa
       # NOT to ios/App/build/. The Publishing step uses these globs to find
