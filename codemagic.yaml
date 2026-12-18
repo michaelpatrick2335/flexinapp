@@ -6,6 +6,9 @@ workflows:
     integrations:
       app_store_connect: codemagic
     environment:
+      # Code signing (Dec 2026): the old saved .p12 was revoked by Apple. Signing
+      # now uses CERTIFICATE_PRIVATE_KEY (secure var in the ios_signing group);
+      # the comment below describes the previous approach.
       # Code signing: persistent Distribution cert generated via Codemagic's
       # `Generate certificate` button (which auto-registered a matching cert
       # in Apple Developer Portal under team ZZCB23RNM5). The .p12 was
@@ -143,80 +146,35 @@ workflows:
           /usr/libexec/PlistBuddy -c "Print :NSPhotoLibraryUsageDescription" "$INFO_PLIST"
           /usr/libexec/PlistBuddy -c "Print :NSPhotoLibraryAddUsageDescription" "$INFO_PLIST"
           /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$INFO_PLIST"
-      - name: Set up code signing (decode persistent cert, add to keychain, create profile)
+      - name: Set up code signing (auto-managed cert + fresh profile)
         script: |
           set -e
           keychain initialize
-
-          # Decode the base64-encoded .p12 from the IOS_DISTRIBUTION_CERTIFICATE
-          # env var. This .p12 contains both the Apple Distribution certificate
-          # (issuer: Apple WWDR G3) AND the private key, generated together by
-          # Codemagic's `Generate certificate` button.
-          echo "Decoding persistent Distribution .p12 from env var..."
-          echo "$IOS_DISTRIBUTION_CERTIFICATE" | base64 --decode > /tmp/distribution_cert.p12
-          ls -la /tmp/distribution_cert.p12
-
-          # Install the cert + private key into the build keychain.
-          keychain add-certificates \
-            --certificate /tmp/distribution_cert.p12 \
-            --certificate-password "$IOS_CERTIFICATE_PASSWORD"
-
-          # Sanity check: confirm the cert+key pair is paired and ready.
-          security find-identity -v -p codesigning
-
-          # The .p12 we just imported into the keychain has a specific SHA1
-          # fingerprint. Apple Distribution accounts often have multiple certs,
-          # and grabbing `[0]` previously gave us the wrong one — Apple bound
-          # the new profile to the wrong cert and Xcode rejected it. To fix:
-          # match the keychain cert SERIAL NUMBER against Apple's cert list.
-          echo "Getting local cert serial from keychain..."
-          LOCAL_SERIAL=$(security find-certificate -c "Apple Distribution" -p | \
-            openssl x509 -noout -serial 2>/dev/null | sed 's/serial=//' | tr 'A-F' 'a-f' | sed 's/^0*//')
-          echo "Local cert serial (lower, no leading zeros): $LOCAL_SERIAL"
-
-          echo "Looking up matching Apple cert ID by serial..."
-          CERT_ID=$(app-store-connect certificates list --type DISTRIBUTION --json 2>/dev/null | \
-            jq -r --arg s "$LOCAL_SERIAL" '[.[] | select((.attributes.serialNumber // "" | ascii_downcase | sub("^0+";"")) == $s)] | .[0].id // empty')
-          if [ -z "$CERT_ID" ]; then
-            echo "WARN: serial match failed, falling back to first DISTRIBUTION cert"
-            CERT_ID=$(app-store-connect certificates list --type DISTRIBUTION --json 2>/dev/null | jq -r '.[0].id // empty')
-          fi
-          echo "Apple cert ID: $CERT_ID"
-
-          # Look up the bundle ID resource ID in Apple (needed for profiles create).
-          BUNDLE_ID_RESOURCE=$(app-store-connect bundle-ids list --bundle-id-identifier "$APP_ID" --json 2>/dev/null | jq -r '.[0].id // empty')
-          echo "Apple bundle resource ID: $BUNDLE_ID_RESOURCE"
-
-          # Delete any stale Flexin App Store profiles in Apple. They may have
-          # been bound to a different/old distribution cert and would cause:
-          #   "Provisioning profile doesn't include signing certificate"
-          # We always recreate fresh, bound to OUR matched CERT_ID.
-          echo "Cleaning up stale Flexin App Store profiles in Apple..."
-          STALE_IDS=$(app-store-connect profiles list --json 2>/dev/null | \
-            jq -r --arg bid "$BUNDLE_ID_RESOURCE" '[.[] | select(.attributes.profileType == "IOS_APP_STORE" and .relationships.bundleId.data.id == $bid)] | .[].id')
-          for pid in $STALE_IDS; do
-            echo "Deleting stale profile $pid"
-            app-store-connect profiles delete "$pid" --no-input 2>/dev/null || true
-          done
-
-          # Wipe any cached profiles on disk too, since they may also be stale.
           PROFILE_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
           mkdir -p "$PROFILE_DIR"
           rm -f "$PROFILE_DIR"/*.mobileprovision 2>/dev/null || true
 
-          echo "Creating fresh App Store profile bound to cert $CERT_ID..."
-          app-store-connect profiles create \
-            --name "Flexin App Store $(date +%s)" \
+          if [ -z "$CERTIFICATE_PRIVATE_KEY" ]; then
+            echo "ERROR: CERTIFICATE_PRIVATE_KEY is not set."
+            echo "The old saved Distribution certificate was revoked/expired by Apple."
+            echo "Add an RSA private key as the secure env var CERTIFICATE_PRIVATE_KEY"
+            echo "in the ios_signing group (see README / chat instructions)."
+            exit 1
+          fi
+
+          # Finds the Apple Distribution certificate that matches our private key,
+          # or creates a new one if none exists (only happens once), then finds or
+          # creates an App Store provisioning profile that includes that cert.
+          # Same key every build = same cert every build, so we never hit
+          # Apple's certificate limit.
+          app-store-connect fetch-signing-files "$APP_ID" \
             --type IOS_APP_STORE \
-            --certificate-ids "$CERT_ID" \
-            --save \
-            "$BUNDLE_ID_RESOURCE"
+            --certificate-key "$CERTIFICATE_PRIVATE_KEY" \
+            --create
 
-          # List what's on disk
-          echo "Provisioning profiles on disk:"
+          keychain add-certificates
+          security find-identity -v -p codesigning
           ls -la "$PROFILE_DIR" || true
-
-          # Apply profiles to the Xcode project.
           xcode-project use-profiles
       - name: Increment build number
         script: |
