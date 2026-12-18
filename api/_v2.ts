@@ -201,8 +201,9 @@ async function nutritionTotals(pool: Pool, uid: number, date: string) {
 
 function proteinGoalFor(row: any, currentLbs: number | null): number {
   if (row.protein_goal_g) return row.protein_goal_g;
-  // Default: ~0.8 g per lb of body weight, rounded to 5 g; 150 g if unknown.
-  if (currentLbs && currentLbs > 60) return Math.round((currentLbs * 0.8) / 5) * 5;
+  // Default: 1 g of protein per lb of current body weight (follows weight
+  // updates automatically); 150 g if weight unknown.
+  if (currentLbs && currentLbs > 60) return Math.round(currentLbs);
   return 150;
 }
 
@@ -721,6 +722,10 @@ export async function handleV2(c: Ctx): Promise<boolean> {
 
   // ── PATCH /nutrition-goal ──
   if (path === "/nutrition-goal" && (method === "PATCH" || method === "POST")) {
+    if (body.proteinGoalG === null || body.proteinGoalG === "auto") {
+      await pool.query("UPDATE users SET protein_goal_g = NULL WHERE id = $1", [uid]);
+      return res.json({ ok: true, proteinGoal: null }), true;
+    }
     const g = Math.round(Number(body.proteinGoalG));
     if (!Number.isFinite(g) || g < 20 || g > 500) return res.status(400).json({ error: "Protein goal must be 20–500 g" }), true;
     await pool.query("UPDATE users SET protein_goal_g = $1 WHERE id = $2", [g, uid]);

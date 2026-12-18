@@ -247,7 +247,7 @@ function GoalSheet({ open, goal, onClose }: { open: boolean; goal: number; onClo
   useEffect(() => { if (open) { setV(String(goal)); setErr(""); } }, [open, goal]);
   return (
     <Sheet open={open} onClose={onClose} title="Daily protein goal">
-      <div style={{ fontSize: 13, color: t.textMuted, marginBottom: 10 }}>A common target is about 0.7 to 1 g per pound of body weight.</div>
+      <div style={{ fontSize: 13, color: t.textMuted, marginBottom: 10 }}>Your target is 1 g of protein per pound of body weight. It updates automatically when you update your weight.</div>
       <input inputMode="numeric" value={v} onChange={(e) => setV(e.target.value.replace(/[^0-9]/g, ""))} style={inputStyle(t)} data-testid="goal-input" />
       {err && <div style={{ color: "#ff5a6a", fontSize: 13, marginTop: 8 }}>{err}</div>}
       <PrimaryButton style={{ marginTop: 14 }} onClick={async () => {
@@ -257,6 +257,13 @@ function GoalSheet({ open, goal, onClose }: { open: boolean; goal: number; onClo
           onClose();
         } catch (e: any) { setErr(e.message); }
       }}>Save goal</PrimaryButton>
+      <GhostButton style={{ marginTop: 10 }} onClick={async () => {
+        try {
+          await api.patch("/api/nutrition-goal", { proteinGoalG: null });
+          queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("v2-") });
+          onClose();
+        } catch (e: any) { setErr(e.message); }
+      }}>Use my body weight</GhostButton>
     </Sheet>
   );
 }
