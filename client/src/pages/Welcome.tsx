@@ -2,51 +2,13 @@ import React from "react";
 import { useTheme } from "@/lib/ThemeProvider";
 import flexinLogo from "@/assets/flexin_logo.png";
 
-// ── Feature icons (match mockup: stylized glowing accent-color line art) ──
-function GroupIcon({ color }: { color: string }) {
+// ── Progress photo icon: camera body with lens (accent line art) ──
+function CameraIcon({ color }: { color: string }) {
   return (
-    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="11" cy="10" r="4" fill={color} />
-      <circle cx="21" cy="10" r="4" fill={color} />
-      <path d="M4 26c0-4 3-7 7-7s7 3 7 7" stroke={color} strokeWidth="2.5" strokeLinecap="round" fill="none" />
-      <path d="M14 26c0-4 3-7 7-7s7 3 7 7" stroke={color} strokeWidth="2.5" strokeLinecap="round" fill="none" />
-    </svg>
-  );
-}
-
-function ProgressIcon({ color }: { color: string }) {
-  // Clean "progress photo" glyph: a camera viewfinder bracket with an
-  // upward-trending bar-chart inside. Reads instantly as "track your progress
-  // visually" without the abstract DNA helix the previous icon used.
-  return (
-    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-      {/* Viewfinder corner brackets (top-left, top-right, bottom-left, bottom-right) */}
-      <path d="M5 11V7a2 2 0 0 1 2-2h4" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M27 11V7a2 2 0 0 0-2-2h-4" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M5 21v4a2 2 0 0 0 2 2h4" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M27 21v4a2 2 0 0 1-2 2h-4" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
-      {/* Ascending bars inside (3 bars, increasing height) */}
-      <rect x="10" y="19" width="3" height="5" rx="0.8" fill={color} />
-      <rect x="14.5" y="15" width="3" height="9" rx="0.8" fill={color} />
-      <rect x="19" y="11" width="3" height="13" rx="0.8" fill={color} />
-    </svg>
-  );
-}
-
-function BicepIcon({ color }: { color: string }) {
-  // Dumbbell icon — universally recognized for muscle/strength training
-  return (
-    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-      {/* End cap left (outer) */}
-      <rect x="2" y="11" width="3" height="10" rx="1" fill={color} />
-      {/* End cap left (inner, smaller) */}
-      <rect x="5.5" y="9" width="3.5" height="14" rx="1" fill={color} />
-      {/* Bar */}
-      <rect x="9" y="14" width="14" height="4" fill={color} />
-      {/* End cap right (inner) */}
-      <rect x="23" y="9" width="3.5" height="14" rx="1" fill={color} />
-      {/* End cap right (outer) */}
-      <rect x="27" y="11" width="3" height="10" rx="1" fill={color} />
+    <svg width="34" height="34" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M11.5 7.5 13 5h6l1.5 2.5H26a2.5 2.5 0 0 1 2.5 2.5v13a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 23V10A2.5 2.5 0 0 1 6 7.5h5.5Z" stroke={color} strokeWidth="2.2" strokeLinejoin="round" />
+      <circle cx="16" cy="16.5" r="5" stroke={color} strokeWidth="2.2" />
+      <circle cx="24" cy="11.5" r="1.2" fill={color} />
     </svg>
   );
 }
@@ -145,32 +107,12 @@ export function Welcome({ onGetStarted, onLogIn, onTrainerSignup }: WelcomeProps
         </button>
       </div>
 
-      {/* Three feature cards */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(3, 1fr)",
-          gap: 10,
-          zIndex: 1,
-          marginBottom: 20,
-        }}
-      >
-        <FeatureCard
-          title="Accountability Groups"
-          body="Real people. Real support. Stay consistent together."
-          icon={<GroupIcon color={t.accent} />}
-          theme={t}
-        />
+      {/* Feature card */}
+      <div style={{ zIndex: 1, marginBottom: 20 }}>
         <FeatureCard
           title="Progress Photos"
           body="Snap weekly photos. See real side-by-side change."
-          icon={<ProgressIcon color={t.accent} />}
-          theme={t}
-        />
-        <FeatureCard
-          title="Advance Muscle Tracker"
-          body="Track every muscle. See real progress."
-          icon={<BicepIcon color={t.accent} />}
+          icon={<CameraIcon color={t.accent} />}
           theme={t}
         />
       </div>
@@ -229,24 +171,25 @@ function FeatureCard({
         background: theme.bgElevated,
         border: `1px solid ${theme.border}`,
         borderRadius: 14,
-        padding: "14px 10px",
-        textAlign: "center",
+        padding: "16px 18px",
+        textAlign: "left",
         boxShadow: `0 0 24px ${theme.accentSoft}`,
         display: "flex",
-        flexDirection: "column",
+        flexDirection: "row",
         alignItems: "center",
-        gap: 8,
+        gap: 16,
       }}
     >
-      <div style={{ filter: `drop-shadow(0 0 8px ${theme.accentGlow})`, lineHeight: 0 }}>
+      <div style={{ filter: `drop-shadow(0 0 8px ${theme.accentGlow})`, lineHeight: 0, flex: "0 0 auto" }}>
         {icon}
       </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
         style={{
           color: theme.text,
           fontWeight: 700,
-          fontSize: "0.78rem",
-          lineHeight: 1.15,
+          fontSize: "1rem",
+          lineHeight: 1.2,
         }}
       >
         {title}
@@ -254,11 +197,12 @@ function FeatureCard({
       <div
         style={{
           color: theme.textMuted,
-          fontSize: "0.65rem",
-          lineHeight: 1.3,
+          fontSize: "0.85rem",
+          lineHeight: 1.35,
         }}
       >
         {body}
+      </div>
       </div>
     </div>
   );

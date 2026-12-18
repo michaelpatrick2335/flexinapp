@@ -7,6 +7,7 @@ import { Clipboard } from "@capacitor/clipboard";
 import { queryClient, getQueryFn, getUserEmail, setUserEmail, clearUserEmail, hasPickedExperience } from "@/lib/queryClient";
 import { clearCustomExercisesForCurrentUser } from "@/lib/custom-breath-exercises";
 import { Welcome } from "@/pages/Welcome";
+import { LoginEmail } from "@/pages/LoginEmail";
 import { useThemeControls, resetThemeToBlue } from "@/lib/ThemeProvider";
 import { CreateAccount } from "@/pages/CreateAccount";
 import { NameEmail } from "@/pages/NameEmail";
@@ -15,7 +16,6 @@ import { Profile } from "@/pages/Profile";
 import { NotificationSettings } from "@/pages/NotificationSettings";
 import { PrivacySettings } from "@/pages/PrivacySettings";
 import { Disclaimers } from "@/pages/Disclaimers";
-import { Onboarding } from "@/pages/Onboarding";
 import { ExperiencePicker } from "@/pages/ExperiencePicker";
 import { TabShell } from "@/components/TabShell";
 import { Paywall } from "@/pages/Paywall";
@@ -330,12 +330,11 @@ function AppContent() {
       );
     }
 
-    // login still falls through to the legacy Onboarding for now
+    // Existing-user login (Flexin-branded; replaces legacy MONKy screen)
     return (
-      <Onboarding
-        onComplete={() => {
-          queryClient.invalidateQueries({ queryKey: ["/api/user"] });
-        }}
+      <LoginEmail
+        onBack={() => setAuthMode("welcome")}
+        onCreateAccount={() => { setSignupStep("create"); setAuthMode("signup"); }}
       />
     );
   }
@@ -355,10 +354,9 @@ function AppContent() {
       );
     }
     return (
-      <Onboarding
-        onComplete={() => {
-          queryClient.invalidateQueries({ queryKey: ["/api/user"] });
-        }}
+      <LoginEmail
+        onBack={() => { clearUserEmail(); queryClient.setQueryData(["/api/user"], null); setAuthMode("welcome"); }}
+        onCreateAccount={() => { clearUserEmail(); queryClient.setQueryData(["/api/user"], null); setSignupStep("create"); setAuthMode("signup"); }}
       />
     );
   }
