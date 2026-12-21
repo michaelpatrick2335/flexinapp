@@ -40,7 +40,6 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
   const [codeDraft, setCodeDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"feed" | "chat" | "challenge">("feed");
   const [postMenu, setPostMenu] = useState<null | { userId: number; name: string }>(null);
 
   const me = data?.members.find((m) => m.isMe);
@@ -128,16 +127,6 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
         </Card>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, marginTop: 14 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, padding: 4, borderRadius: 14, background: t.bgInput, border: `1px solid ${t.border}` }}>
-            {([["feed", "Feed"], ["chat", "Chat"], ["challenge", "PR Challenge"]] as const).map(([k, l]) => (
-              <button key={k} data-testid={`squad-tab-${k}`} onClick={() => setTab(k)} style={{ padding: "9px 4px", borderRadius: 10, border: "none", cursor: "pointer", fontWeight: 800, fontSize: 14, background: tab === k ? t.accent : "transparent", color: tab === k ? t.accentText : t.textMuted }}>{l}</button>
-            ))}
-          </div>
-          {tab === "chat" ? (
-            <SquadChat key={data.active.id} groupId={data.active.id} toast={toast} onBlocked={() => refetch()} />
-          ) : tab === "challenge" ? (
-            <SquadChallenge key={data.active.id} groupId={data.active.id} myId={me?.id} toast={toast} />
-          ) : (<>
           {/* Weekly consistency */}
           <Card>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -164,6 +153,14 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
               ))}
             </div>
           </Card>
+
+          {/* PR challenge */}
+          <div style={{ fontSize: 17, fontWeight: 800, margin: "6px 2px 0" }}>PR Challenge</div>
+          <SquadChallenge key={`c${data.active.id}`} groupId={data.active.id} myId={me?.id} toast={toast} />
+
+          {/* Chat */}
+          <div style={{ fontSize: 17, fontWeight: 800, margin: "6px 2px 0" }}>Squad Chat</div>
+          <SquadChat key={`m${data.active.id}`} groupId={data.active.id} toast={toast} onBlocked={() => refetch()} />
 
           {/* Accountability reminders */}
           {data.reminders.length > 0 && (
@@ -233,7 +230,6 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
               </div>
             )}
           </Card>
-          </>)}
         </div>
       )}
 

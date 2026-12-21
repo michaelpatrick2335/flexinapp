@@ -30,9 +30,10 @@ export function SquadChat({ groupId, toast, onBlocked }: { groupId: number; toas
   const [sending, setSending] = useState(false);
   const [menu, setMenu] = useState<Msg | null>(null);
   const [reporting, setReporting] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  // Scroll only the chat box to the newest message (never the whole page).
+  const listRef = useRef<HTMLDivElement>(null);
   const count = data?.messages.length || 0;
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [count]);
+  useEffect(() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }, [count]);
 
   async function send(payload: { body?: string; icon?: string }) {
     if (sending) return;
@@ -67,8 +68,7 @@ export function SquadChat({ groupId, toast, onBlocked }: { groupId: number; toas
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, width: "100%" }}>
-      <div style={{ fontSize: 12, color: t.textDim, textAlign: "center" }}>Only your squad can see this chat. Keep it respectful. Tap a message to report it or block someone.</div>
-      <div style={{ background: t.bgElevated, border: `1px solid ${t.border}`, borderRadius: 18, padding: 12, minHeight: 260, maxHeight: "52vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }} data-testid="chat-list">
+      <div ref={listRef} style={{ background: t.bgElevated, border: `1px solid ${t.border}`, borderRadius: 18, padding: 12, minHeight: 140, maxHeight: 300, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }} data-testid="chat-list">
         {!msgs.length && <div style={{ color: t.textMuted, fontSize: 14, textAlign: "center", margin: "auto" }}>No messages yet. Say hi or send a 💪</div>}
         {msgs.map((m, i) => {
           const showName = !m.isMe && (i === 0 || msgs[i - 1].userId !== m.userId);
@@ -94,7 +94,6 @@ export function SquadChat({ groupId, toast, onBlocked }: { groupId: number; toas
             </div>
           );
         })}
-        <div ref={endRef} />
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(8, minmax(0, 1fr))", gap: 5 }}>
@@ -114,6 +113,8 @@ export function SquadChat({ groupId, toast, onBlocked }: { groupId: number; toas
         />
         <button onClick={() => draft.trim() && send({ body: draft.trim() })} disabled={sending || !draft.trim()} data-testid="chat-send" style={{ padding: "0 18px", borderRadius: 12, border: "none", background: t.accent, color: t.accentText, fontWeight: 800, cursor: "pointer", opacity: draft.trim() ? 1 : 0.5 }}>Send</button>
       </div>
+
+      <div style={{ fontSize: 12, color: t.textDim, textAlign: "center" }}>Only your squad sees this chat. Keep it respectful. Tap a message to report it or block someone.</div>
 
       <Sheet open={!!menu} onClose={() => { setMenu(null); setReporting(false); }} title={menu?.isMe ? "Your message" : menu ? `Message from ${menu.name.split(" ")[0]}` : ""}>
         {menu && (menu.isMe ? (
