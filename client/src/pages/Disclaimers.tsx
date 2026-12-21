@@ -6,7 +6,7 @@ interface Props {
 }
 
 const APP_VERSION = "1.0.0";
-const LAST_UPDATED = "June 26, 2026";
+const LAST_UPDATED = "December 21, 2026";
 
 const SECTIONS: { title: string; body: string[] }[] = [
   {
@@ -31,6 +31,14 @@ const SECTIONS: { title: string; body: string[] }[] = [
       "Progress photos you upload are stored in your private Flexin account and used to display side-by-side comparisons inside the app. We do not sell or share your photos with third parties for advertising.",
       "If you delete a transformation photo, it is removed from active display immediately and from our backups within 30 days. To delete your entire account and all associated photos, visit Profile → Delete Account.",
       "You retain ownership of all photos you upload. You grant Flexin a limited license to store and display them inside the app for your personal use.",
+    ],
+  },
+  {
+    title: "SQUADS, CHAT & PR CHALLENGES",
+    body: [
+      "Squad members can see your workouts, personal records, and weight-loss milestones. Only the number of pounds lost is shared, never your body weight, and you can turn weight-loss posts off in Squad → Feed. Squad chat is visible only to members of that squad.",
+      "Be respectful. Harassment, hate speech, sexual content, and spam are not allowed. Tap any message to report it or block the sender. Reported content is reviewed, and users who break the rules are removed.",
+      "PR challenges are optional and for fun, with no prizes or money involved. Only lift what you can lift safely. Warm up, use good form, and use a spotter or safety bars for heavy attempts. You take part at your own risk. Results are self-reported.",
     ],
   },
   {

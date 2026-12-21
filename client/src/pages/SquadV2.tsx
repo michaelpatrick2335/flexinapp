@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
 import { api, localDate } from "@/lib/v2";
 import { Card, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
+import { SquadChat } from "@/components/SquadChat";
+import { SquadChallenge } from "@/components/SquadChallenge";
 
 interface SquadPayload {
   groups: { id: number; name: string; joinCode: string; memberCount: number }[];
@@ -11,6 +13,8 @@ interface SquadPayload {
   activity: { id: number; userId: number; name: string; type: string; text: string; createdAt: string; reactions: { icon: string; userId: number }[] }[];
   reminders: { memberId: number; name: string; text: string }[];
   squadWeekTotal?: number;
+  shareWeightLoss?: boolean;
+  blocked?: number[];
 }
 
 const REACTIONS = ["💪", "🔥", "👏"];
@@ -36,6 +40,8 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
   const [codeDraft, setCodeDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [tab, setTab] = useState<"feed" | "chat" | "challenge">("feed");
+  const [postMenu, setPostMenu] = useState<null | { userId: number; name: string }>(null);
 
   const me = data?.members.find((m) => m.isMe);
 
@@ -61,6 +67,21 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
   async function encourage(memberId: number, name: string) {
     try { await api.post("/api/squad/encourage", { memberId }); toast(`Sent encouragement to ${name.split(" ")[0]}`); refetch(); }
     catch (e: any) { toast(e.message); }
+  }
+  async function setSharing(v: boolean) {
+    try { await api.patch("/api/squad/sharing", { shareWeightLoss: v }); refetch(); } catch (e: any) { toast(e.message); }
+  }
+  async function blockMember(userId: number, name: string) {
+    try { await api.post("/api/squad/block", { userId }); toast(`Blocked ${name.split(" ")[0]}`); } catch (e: any) { toast(e.message); }
+    setPostMenu(null); refetch();
+  }
+  async function unblock(userId: number) {
+    await api.del(`/api/squad/block?userId=${userId}`).catch(() => {});
+    refetch();
+  }
+  async function reportMember(userId: number) {
+    try { await api.post("/api/squad/report", { userId, reason: "Reported from squad feed" }); toast("Thanks. We'll review it."); } catch (e: any) { toast(e.message); }
+    setPostMenu(null);
   }
   async function share() {
     if (!data?.active) return;
@@ -107,6 +128,16 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
         </Card>
       ) : (
         <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, padding: 4, borderRadius: 14, background: t.bgInput, border: `1px solid ${t.border}` }}>
+            {([["feed", "Feed"], ["chat", "Chat"], ["challenge", "PR Challenge"]] as const).map(([k, l]) => (
+              <button key={k} data-testid={`squad-tab-${k}`} onClick={() => setTab(k)} style={{ padding: "9px 4px", borderRadius: 10, border: "none", cursor: "pointer", fontWeight: 800, fontSize: 14, background: tab === k ? t.accent : "transparent", color: tab === k ? t.accentText : t.textMuted }}>{l}</button>
+            ))}
+          </div>
+          {tab === "chat" ? (
+            <SquadChat key={data.active.id} groupId={data.active.id} toast={toast} onBlocked={() => refetch()} />
+          ) : tab === "challenge" ? (
+            <SquadChallenge key={data.active.id} groupId={data.active.id} myId={me?.id} toast={toast} />
+          ) : (<>
           {/* Weekly consistency */}
           <Card>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -150,18 +181,21 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
           {/* Feed */}
           <div style={{ fontSize: 17, fontWeight: 800, margin: "6px 2px 0" }}>Activity</div>
           {!data.activity.length ? (
-            <Card><div style={{ color: t.textMuted, fontSize: 14 }}>No activity yet. Log a workout and it shows up here for your squad.</div></Card>
+            <Card><div style={{ color: t.textMuted, fontSize: 14 }}>No activity yet. Workouts, PRs and weight loss you log show up here for your squad.</div></Card>
           ) : (
             data.activity.map((a) => (
               <Card key={a.id} style={{ padding: 14 }}>
                 <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                   <Avatar t={t} name={a.name} url={data.members.find((m) => m.id === a.userId)?.avatarUrl || null} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15, fontWeight: a.type === "pr" ? 800 : 600 }}>
-                      {a.type === "pr" && <span style={{ color: t.accent }}>PR · </span>}{a.text}
+                    <div style={{ fontSize: 15, fontWeight: a.type === "pr" || a.type === "challenge_won" ? 800 : 600 }}>
+                      {a.type === "pr" && <span style={{ color: t.accent }}>PR · </span>}{a.type === "challenge_won" && <span>🏆 </span>}{a.type === "challenge_started" && <span style={{ color: t.accent }}>Challenge · </span>}{a.text}
                     </div>
                     <div style={{ fontSize: 12, color: t.textDim, marginTop: 2 }}>{ago(a.createdAt)}</div>
                   </div>
+                  {me && a.userId !== me.id && (
+                    <button aria-label="More" onClick={() => setPostMenu({ userId: a.userId, name: a.name })} style={{ background: "transparent", border: "none", color: t.textMuted, fontSize: 20, cursor: "pointer", padding: "0 4px", alignSelf: "flex-start" }}>···</button>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                   {REACTIONS.map((icon) => {
@@ -177,9 +211,40 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
               </Card>
             ))
           )}
+
+          {/* Sharing + blocked */}
+          <Card style={{ padding: 14 }}>
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
+              <span>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>Share weight loss with my squads</div>
+                <div style={{ fontSize: 12, color: t.textMuted, marginTop: 2 }}>Posts how many lbs you're down. Your actual weight is never shared.</div>
+              </span>
+              <input type="checkbox" data-testid="share-weight-toggle" checked={data.shareWeightLoss !== false} onChange={(e) => setSharing(e.target.checked)} style={{ width: 22, height: 22, accentColor: t.accent as any }} />
+            </label>
+            {!!data.blocked?.length && (
+              <div style={{ marginTop: 12, borderTop: `1px solid ${t.border}`, paddingTop: 10 }}>
+                <div style={{ fontSize: 13, color: t.textMuted, marginBottom: 6 }}>Blocked members</div>
+                {data.blocked.map((id) => (
+                  <div key={id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 0", fontSize: 14 }}>
+                    <span>{data.members.find((m) => m.id === id)?.name || "Member"}</span>
+                    <button onClick={() => unblock(id)} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, cursor: "pointer" }}>Unblock</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+          </>)}
         </div>
       )}
 
+      <Sheet open={!!postMenu} onClose={() => setPostMenu(null)} title={postMenu ? postMenu.name : ""}>
+        {postMenu && (
+          <>
+            <button onClick={() => reportMember(postMenu.userId)} style={{ width: "100%", textAlign: "left", padding: "13px 14px", marginBottom: 8, borderRadius: 12, background: t.bgInput, border: `1px solid ${t.border}`, color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 }}>Report {postMenu.name.split(" ")[0]}</button>
+            <button onClick={() => blockMember(postMenu.userId, postMenu.name)} style={{ width: "100%", textAlign: "left", padding: "13px 14px", borderRadius: 12, background: t.bgInput, border: `1px solid ${t.border}`, color: "#ff5a6a", cursor: "pointer", fontWeight: 700, fontSize: 15 }}>Block {postMenu.name.split(" ")[0]}</button>
+          </>
+        )}
+      </Sheet>
       <Sheet open={sheet === "create"} onClose={() => setSheet(null)} title="New squad">
         <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} placeholder="Squad name" maxLength={60} style={inputStyle(t)} data-testid="squad-name-input" />
         {err && <div style={{ color: "#ff5a6a", fontSize: 13, marginTop: 8 }}>{err}</div>}

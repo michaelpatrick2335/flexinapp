@@ -4,7 +4,7 @@ import { useHashLocation } from "wouter/use-hash-location";
 import { useQuery } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
 import { Clipboard } from "@capacitor/clipboard";
-import { queryClient, getQueryFn, getUserEmail, setUserEmail, clearUserEmail, hasPickedExperience } from "@/lib/queryClient";
+import { queryClient, getQueryFn, getUserEmail, setUserEmail, clearUserEmail, hasPickedExperience, hasFreshSession } from "@/lib/queryClient";
 import { clearCustomExercisesForCurrentUser } from "@/lib/custom-breath-exercises";
 import { Welcome } from "@/pages/Welcome";
 import { LoginEmail } from "@/pages/LoginEmail";
@@ -25,6 +25,7 @@ import { useTheme } from "@/lib/ThemeProvider";
 import { AppNav, Sheet, inputStyle, type Tab } from "@/components/AppNav";
 import { HomeV2 } from "@/pages/HomeV2";
 import { LogExercises } from "@/pages/LogExercises";
+import { DaySheet } from "@/components/DaySheet";
 import { Nutrition, MealEditor, useMealScanner, type Draft } from "@/pages/Nutrition";
 import { SquadV2 } from "@/pages/SquadV2";
 import { WeightSheet, PhotoCheckinSheet } from "@/components/Checkins";
@@ -78,7 +79,10 @@ function AppContent() {
     // Also wipe any saved theme so the pre-login screens always render in
     // the neutral blue palette (no female user's pink leaking into a new
     // user's login flow).
-    if (Capacitor.isNativePlatform()) {
+    // Update: logins now last 7 days. A fresh login skips Welcome and opens
+    // straight on Home (still "from the beginning" — never mid-screen). After
+    // 7 days, or with no saved login, we wipe it and show Welcome.
+    if (Capacitor.isNativePlatform() && !hasFreshSession()) {
       try { clearUserEmail(); } catch {}
       try { queryClient.clear(); } catch {}
       try { resetThemeToBlue(); } catch {}
@@ -398,7 +402,7 @@ function SignupSubmitter({ onContinue, onBack }: { onContinue: (avatarId: any) =
 
 type Screen =
   | { name: "tab"; tab: Tab }
-  | { name: "log-exercises"; category: { key: string; name: string }; workoutId?: number | null; back: Tab }
+  | { name: "log-exercises"; category: { key: string; name: string }; workoutId?: number | null; date?: string; back: Tab }
   | { name: "notification-settings" }
   | { name: "privacy-settings" }
   | { name: "disclaimers" };
@@ -416,6 +420,7 @@ function AuthenticatedShell() {
   const [photoOpen, setPhotoOpen] = useState(false);
   const [mealDraft, setMealDraft] = useState<Draft | null>(null);
   const [completing, setCompleting] = useState(false);
+  const [openDay, setOpenDay] = useState<null | { date: string; workouts: { id: number; category: string; mode: string }[] }>(null);
   const scanner = useMealScanner((d) => setMealDraft(d), toast);
   const t = useTheme();
   const today = localDate();
@@ -467,6 +472,7 @@ function AuthenticatedShell() {
       <LogExercises
         category={screen.category}
         workoutId={screen.workoutId}
+        date={screen.date}
         onBack={() => goTab(screen.back)}
         onSaved={(m) => { toast(m); goTab(screen.back); }}
       />
@@ -524,6 +530,7 @@ function AuthenticatedShell() {
         onScanMeal={() => scanner.open()}
         onOpenNutrition={() => goTab("nutrition")}
         onOpenProfile={() => goTab("profile")}
+        onOpenDay={(d) => setOpenDay(d)}
       />
     );
   }
@@ -612,6 +619,16 @@ function AuthenticatedShell() {
           </>
         )}
       </Sheet>
+
+      <DaySheet
+        day={openDay}
+        today={today}
+        customs={home.data?.customWorkouts || []}
+        toast={toast}
+        onClose={() => setOpenDay(null)}
+        onEditExercises={(w) => setScreen({ name: "log-exercises", category: { key: w.key, name: w.name }, workoutId: w.id, back: "home" })}
+        onLogExercisesForDay={(w, date) => setScreen({ name: "log-exercises", category: w, date, back: "home" })}
+      />
 
       <WeightSheet open={!!weightOpen} weekly={weightOpen === "weekly"} current={home.data?.weight.current ?? null} toast={toast}
         onClose={() => {

@@ -12,6 +12,8 @@ export interface HomeV2Props {
   onScanMeal: () => void;
   onOpenNutrition: () => void;
   onOpenProfile: () => void;
+  /** Tap a day in the week strip to edit what was logged that day. */
+  onOpenDay?: (day: { date: string; workouts: { id: number; category: string; mode: string }[] }) => void;
 }
 
 function greeting() {
@@ -127,7 +129,7 @@ export function HomeV2(p: HomeV2Props) {
                 const done = d.workouts.length > 0;
                 const label = done ? (WORKOUT_TYPES.find((w) => w.key === d.workouts[0].category)?.name || data.customWorkouts.find((c) => c.key === d.workouts[0].category)?.name || "Workout") : isToday ? "Today" : "";
                 return (
-                  <div key={d.date} style={{ borderRadius: 12, padding: "8px 2px", textAlign: "center", minWidth: 0, background: isToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${isToday ? t.accent : t.border}`, boxShadow: isToday ? `0 0 12px ${t.accentGlow}` : "none" }}>
+                  <button key={d.date} type="button" data-testid={`week-day-${d.date}`} onClick={() => p.onOpenDay?.(d)} style={{ cursor: "pointer", color: "inherit", font: "inherit", borderRadius: 12, padding: "8px 2px", textAlign: "center", minWidth: 0, background: isToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${isToday ? t.accent : t.border}`, boxShadow: isToday ? `0 0 12px ${t.accentGlow}` : "none" }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: isToday ? t.text : t.textMuted }}>
                       {prettyDate(d.date, { weekday: "short" }).toUpperCase().slice(0, 3)}
                     </div>
@@ -143,10 +145,11 @@ export function HomeV2(p: HomeV2Props) {
                     <div style={{ fontSize: 10, color: isToday && !done ? t.accent : t.textMuted, fontWeight: isToday ? 700 : 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", padding: "0 2px", minHeight: 13 }}>
                       {label}{d.workouts.length > 1 ? ` +${d.workouts.length - 1}` : ""}
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
+            <div style={{ fontSize: 12, color: t.textDim, textAlign: "center", marginTop: 8 }}>Tap a day to change or add a workout</div>
           </Card>
 
           {/* Today's workout */}

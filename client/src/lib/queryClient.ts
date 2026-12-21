@@ -14,15 +14,38 @@ let _userEmail: string = (() => {
   try { return localStorage.getItem(STORAGE_KEY) || ""; } catch { return ""; }
 })();
 
+// Logins last 7 days on the native app, then the user signs in again.
+const LOGIN_AT_KEY = "flexin_login_at";
+export const SESSION_DAYS = 7;
 export function setUserEmail(email: string) {
   _userEmail = email;
-  try { if (email) localStorage.setItem(STORAGE_KEY, email); else localStorage.removeItem(STORAGE_KEY); } catch {}
+  try {
+    if (email) {
+      // Only stamp a new login time when the account changes, so routine
+      // calls (e.g. after signup steps) don't keep extending the session.
+      if (localStorage.getItem(STORAGE_KEY) !== email || !localStorage.getItem(LOGIN_AT_KEY)) {
+        localStorage.setItem(LOGIN_AT_KEY, String(Date.now()));
+      }
+      localStorage.setItem(STORAGE_KEY, email);
+    } else {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LOGIN_AT_KEY);
+    }
+  } catch {}
+}
+/** True when a saved login exists and is less than SESSION_DAYS old. */
+export function hasFreshSession(): boolean {
+  try {
+    const at = Number(localStorage.getItem(LOGIN_AT_KEY) || 0);
+    return !!localStorage.getItem(STORAGE_KEY) && at > 0 && Date.now() - at < SESSION_DAYS * 86400000;
+  } catch { return false; }
 }
 export function getUserEmail(): string { return _userEmail; }
 export function clearUserEmail() {
   _userEmail = "";
   try {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LOGIN_AT_KEY);
     localStorage.removeItem("flexin_picked_experience");
   } catch {}
 }

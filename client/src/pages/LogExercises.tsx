@@ -12,13 +12,15 @@ export interface LogExercisesProps {
   category: { key: string; name: string };
   /** When set, we edit this workout (add details to a quick log, or edit a past workout). Never creates a duplicate. */
   workoutId?: number | null;
+  /** Day to log a NEW workout on (defaults to today). Used when backfilling a past day. */
+  date?: string;
   onBack: () => void;
   onSaved: (msg: string) => void;
 }
 
 const CUSTOM_LS = "flexin_custom_exercise_names";
 
-export function LogExercises({ category, workoutId, onBack, onSaved }: LogExercisesProps) {
+export function LogExercises({ category, workoutId, date, onBack, onSaved }: LogExercisesProps) {
   const t = useTheme();
   const [exercises, setExercises] = useState<Ex[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -96,7 +98,7 @@ export function LogExercises({ category, workoutId, onBack, onSaved }: LogExerci
         prs = r.prs || [];
       } else {
         const r = await api.post<{ prs: any[] }>("/api/workout", {
-          category: category.key, localDate: localDate(), mode: "detailed", details,
+          category: category.key, localDate: date || localDate(), mode: "detailed", details,
           exerciseNames: details.exercises.map((e) => e.name),
         });
         prs = r.prs || [];
@@ -117,7 +119,7 @@ export function LogExercises({ category, workoutId, onBack, onSaved }: LogExerci
         <div>
           <div style={{ fontSize: 24, fontWeight: 800 }}>{category.name}</div>
           <div style={{ fontSize: 13, color: t.textMuted }}>
-            {workoutId ? (existing.data ? `Editing workout from ${prettyDate(existing.data.workout.date, { weekday: "short", month: "short", day: "numeric" })}` : "Loading…") : "Log your exercises, sets, reps and weight"}
+            {workoutId ? (existing.data ? `Editing workout from ${prettyDate(existing.data.workout.date, { weekday: "short", month: "short", day: "numeric" })}` : "Loading…") : date && date !== localDate() ? `Logging for ${prettyDate(date, { weekday: "short", month: "short", day: "numeric" })}` : "Log your exercises, sets, reps and weight"}
           </div>
         </div>
       </div>

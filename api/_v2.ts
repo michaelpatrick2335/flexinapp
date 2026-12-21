@@ -105,6 +105,61 @@ export async function ensureV2Tables(pool: Pool) {
     );
     CREATE INDEX IF NOT EXISTS idx_ai_usage_user_time ON ai_usage (user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_ai_usage_hash ON ai_usage (user_id, kind, input_hash);
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS share_weight_loss BOOLEAN NOT NULL DEFAULT TRUE;
+
+    -- Squad chat (members only). Messages are soft-deleted (deleted_at), never hard-deleted.
+    CREATE TABLE IF NOT EXISTS squad_messages (
+      id SERIAL PRIMARY KEY,
+      group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL DEFAULT '',
+      icon TEXT,
+      hidden BOOLEAN NOT NULL DEFAULT FALSE,
+      deleted_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_squad_messages_group_time ON squad_messages (group_id, created_at DESC);
+
+    -- Safety tools required by App Store guideline 1.2 (user-generated content).
+    CREATE TABLE IF NOT EXISTS content_reports (
+      id SERIAL PRIMARY KEY,
+      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message_id INTEGER REFERENCES squad_messages(id) ON DELETE CASCADE,
+      reported_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS user_blocks (
+      blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (blocker_id, blocked_id)
+    );
+
+    -- Squad PR challenges: members vote on the lift, then compete for a set window.
+    CREATE TABLE IF NOT EXISTS squad_challenges (
+      id SERIAL PRIMARY KEY,
+      group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      options JSONB NOT NULL DEFAULT '[]'::jsonb,
+      exercise TEXT,
+      duration_days INTEGER NOT NULL DEFAULT 7,
+      status TEXT NOT NULL DEFAULT 'voting',
+      start_date TEXT,
+      end_date TEXT,
+      winner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      winner_weight REAL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_squad_challenges_group ON squad_challenges (group_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS challenge_votes (
+      challenge_id INTEGER NOT NULL REFERENCES squad_challenges(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      option TEXT NOT NULL,
+      PRIMARY KEY (challenge_id, user_id)
+    );
   `);
   v2Ready = true;
 }
@@ -326,13 +381,27 @@ async function scanMealOpenAI(imageDataUrl: string) {
 }
 
 // ── Squad (real groups) ─────────────────────────────────────────────────────
-function activityText(type: string, payload: any, name: string): string {
+function activityText(type: string, payload: any, name: string, createdAt?: string): string {
   const first = (name || "Someone").split(" ")[0];
   switch (type) {
     case "workout_complete": {
       const label = payload?.label || "a workout";
+      // Logged for an earlier day (backfill) — say which day.
+      if (payload?.localDate && createdAt) {
+        const posted = new Date(createdAt).toISOString().slice(0, 10);
+        if (daysBetween(payload.localDate, posted) >= 2) {
+          const d = new Date(payload.localDate + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+          return `${first} logged ${label} for ${d}`;
+        }
+      }
       return `${first} completed ${label}`;
     }
+    case "weight_loss":
+      return `${first} is down ${payload?.lost} lbs since their last check-in`;
+    case "challenge_started":
+      return `${payload?.exercise} PR challenge started. Ends ${payload?.endLabel || "soon"}.`;
+    case "challenge_won":
+      return `${first} won the ${payload?.exercise} PR challenge with ${payload?.weight} lbs`;
     case "pr":
       return `${first} hit a ${payload?.weight} lb ${payload?.exercise} PR`;
     case "week_milestone":
@@ -343,11 +412,11 @@ function activityText(type: string, payload: any, name: string): string {
       return "";
   }
 }
-const VISIBLE_ACTIVITY = ["workout_complete", "pr", "week_milestone", "encouragement"];
+const VISIBLE_ACTIVITY = ["workout_complete", "pr", "week_milestone", "encouragement", "weight_loss", "challenge_started", "challenge_won"];
 
 async function squadPayload(c: Ctx, uid: number, today: string) {
   const { pool } = c;
-  const me = (await pool.query("SELECT id, name, active_group_id, rest_days FROM users WHERE id = $1", [uid])).rows[0];
+  const me = (await pool.query("SELECT id, name, active_group_id, rest_days, share_weight_loss FROM users WHERE id = $1", [uid])).rows[0];
   const groups = (
     await pool.query(
       `SELECT g.id, g.name, g.join_code, (SELECT COUNT(*)::int FROM group_members x WHERE x.group_id = g.id) AS member_count
@@ -389,8 +458,9 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
             COALESCE((SELECT json_agg(json_build_object('icon', r.icon, 'userId', r.user_id)) FROM activity_reactions r WHERE r.activity_id = a.id), '[]') AS reactions
        FROM group_activity a JOIN users u ON u.id = a.user_id
       WHERE a.group_id = $1 AND a.activity_type = ANY($2)
+        AND a.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $3)
       ORDER BY a.created_at DESC LIMIT 40`,
-    [activeId, VISIBLE_ACTIVITY],
+    [activeId, VISIBLE_ACTIVITY, uid],
   );
   const activity = actRes.rows
     .map((a: any) => ({
@@ -398,7 +468,7 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
       userId: a.user_id,
       name: a.name || "Member",
       type: a.activity_type,
-      text: activityText(a.activity_type, a.payload, a.name),
+      text: activityText(a.activity_type, a.payload, a.name, a.created_at),
       createdAt: a.created_at,
       reactions: a.reactions,
     }))
@@ -423,6 +493,8 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
     reminders,
     weekStart,
     squadWeekTotal: members.reduce((s: number, m: any) => s + m.weekCount, 0),
+    shareWeightLoss: me.share_weight_loss !== false,
+    blocked: (await pool.query("SELECT blocked_id FROM user_blocks WHERE blocker_id = $1", [uid])).rows.map((r: any) => r.blocked_id),
   };
 }
 
@@ -460,6 +532,108 @@ export const CATEGORY_LABEL: Record<string, string> = {
   arms: "Arm Day", fullbody: "a Full Body workout", cardio: "Cardio",
 };
 
+
+// ── Squad chat / challenge helpers ──────────────────────────────────────────
+export const CHAT_ICONS = ["💪", "🔥", "👏", "🏆", "⚡", "🙌", "😤", "❤️"];
+
+async function isMember(pool: Pool, gid: number, uid: number): Promise<boolean> {
+  if (!gid) return false;
+  const r = await pool.query("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2", [gid, uid]);
+  return r.rows.length > 0;
+}
+
+// Basic objectionable-language filter (App Store guideline 1.2). Masks the word, keeps the message.
+const BLOCKED_WORDS = [
+  "fuck", "fucking", "shit", "bitch", "cunt", "dick", "pussy", "asshole", "bastard", "slut", "whore",
+  "nigger", "nigga", "faggot", "fag", "retard", "chink", "spic", "kike", "tranny",
+];
+const BLOCKED_RE = new RegExp(`\\b(${BLOCKED_WORDS.join("|")})\\b`, "gi");
+export function cleanText(v: string): string {
+  return v.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").replace(BLOCKED_RE, (w) => w[0] + "*".repeat(w.length - 1)).trim();
+}
+
+function shortDate(d: string): string {
+  return new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+async function startChallenge(pool: Pool, cid: number, today: string) {
+  const ch = (await pool.query("SELECT * FROM squad_challenges WHERE id = $1", [cid])).rows[0];
+  if (!ch || ch.status !== "voting") return;
+  const votes = (await pool.query("SELECT option, COUNT(*)::int n FROM challenge_votes WHERE challenge_id = $1 GROUP BY option", [cid])).rows;
+  // Most votes wins; ties go to the earlier option in the list.
+  const opts: string[] = ch.options;
+  const pick = opts.slice().sort((a, b) => (votes.find((v: any) => v.option === b)?.n || 0) - (votes.find((v: any) => v.option === a)?.n || 0) || opts.indexOf(a) - opts.indexOf(b))[0];
+  const end = addDays(today, ch.duration_days - 1);
+  await pool.query("UPDATE squad_challenges SET status = 'active', exercise = $1, start_date = $2, end_date = $3 WHERE id = $4", [pick, today, end, cid]);
+  await pool.query(
+    "INSERT INTO group_activity (group_id, user_id, activity_type, payload, bananas_earned) VALUES ($1,$2,'challenge_started',$3::jsonb,0)",
+    [ch.group_id, ch.created_by, JSON.stringify({ challengeId: cid, exercise: pick, endLabel: shortDate(end) })],
+  ).catch(() => {});
+}
+
+async function challengeBoard(pool: Pool, ch: any) {
+  const r = await pool.query(
+    `SELECT u.id, u.name, u.profile_pic,
+       (SELECT MAX((s->>'weight')::float) FROM workouts w, jsonb_array_elements(COALESCE(w.details->'exercises','[]'::jsonb)) e, jsonb_array_elements(e->'sets') s
+         WHERE w.user_id = u.id AND lower(e->>'name') = lower($2) AND ${WORKOUT_DATE_SQL.replace(/local_date|completed_at/g, (m) => "w." + m)} BETWEEN $3 AND $4) AS best,
+       (SELECT MAX((s->>'weight')::float) FROM workouts w, jsonb_array_elements(COALESCE(w.details->'exercises','[]'::jsonb)) e, jsonb_array_elements(e->'sets') s
+         WHERE w.user_id = u.id AND lower(e->>'name') = lower($2) AND ${WORKOUT_DATE_SQL.replace(/local_date|completed_at/g, (m) => "w." + m)} < $3) AS before
+       FROM group_members gm JOIN users u ON u.id = gm.user_id WHERE gm.group_id = $1`,
+    [ch.group_id, ch.exercise, ch.start_date, ch.end_date],
+  );
+  return r.rows
+    .map((m: any) => ({
+      userId: m.id, name: m.name || "Member",
+      avatarUrl: m.profile_pic && String(m.profile_pic).length < 400_000 ? m.profile_pic : null,
+      best: m.best ? Number(m.best) : null,
+      previousBest: m.before ? Number(m.before) : null,
+      improvement: m.best && m.before ? Math.round((Number(m.best) - Number(m.before)) * 10) / 10 : null,
+    }))
+    .sort((a: any, b: any) => (b.best || 0) - (a.best || 0) || a.name.localeCompare(b.name));
+}
+
+async function challengePayload(pool: Pool, gid: number, uid: number, today: string) {
+  // Finish any challenge whose window has passed and post the winner.
+  const due = (await pool.query("SELECT * FROM squad_challenges WHERE group_id = $1 AND status = 'active' AND end_date < $2", [gid, today])).rows;
+  for (const ch of due) {
+    const board = await challengeBoard(pool, ch);
+    const top = board.find((b: any) => b.best);
+    const upd = await pool.query("UPDATE squad_challenges SET status = 'done', winner_user_id = $1, winner_weight = $2 WHERE id = $3 AND status = 'active' RETURNING id",
+      [top?.userId || null, top?.best || null, ch.id]);
+    if (upd.rows.length && top) {
+      await pool.query("INSERT INTO group_activity (group_id, user_id, activity_type, payload, bananas_earned) VALUES ($1,$2,'challenge_won',$3::jsonb,0)",
+        [gid, top.userId, JSON.stringify({ challengeId: ch.id, exercise: ch.exercise, weight: top.best })]).catch(() => {});
+    }
+  }
+  const cur = (await pool.query("SELECT * FROM squad_challenges WHERE group_id = $1 AND status IN ('voting','active') ORDER BY created_at DESC LIMIT 1", [gid])).rows[0];
+  const last = (await pool.query(
+    `SELECT c.*, u.name AS winner_name FROM squad_challenges c LEFT JOIN users u ON u.id = c.winner_user_id
+      WHERE c.group_id = $1 AND c.status = 'done' ORDER BY c.end_date DESC LIMIT 1`, [gid])).rows[0];
+  let current: any = null;
+  if (cur) {
+    const creator = (await pool.query("SELECT name FROM users WHERE id = $1", [cur.created_by])).rows[0];
+    current = {
+      id: cur.id, status: cur.status, options: cur.options, exercise: cur.exercise, durationDays: cur.duration_days,
+      startDate: cur.start_date, endDate: cur.end_date, createdByMe: cur.created_by === uid, createdByName: creator?.name || "A member",
+      daysLeft: cur.end_date ? Math.max(0, daysBetween(today, cur.end_date) + 1) : null,
+    };
+    if (cur.status === "voting") {
+      const v = (await pool.query("SELECT user_id, option FROM challenge_votes WHERE challenge_id = $1", [cur.id])).rows;
+      const members = (await pool.query("SELECT COUNT(*)::int n FROM group_members WHERE group_id = $1", [gid])).rows[0].n;
+      current.votes = cur.options.map((o: string) => ({ option: o, count: v.filter((x: any) => x.option === o).length }));
+      current.myVote = v.find((x: any) => x.user_id === uid)?.option || null;
+      current.votesIn = v.length;
+      current.memberCount = members;
+    } else {
+      current.leaderboard = await challengeBoard(pool, cur);
+    }
+  }
+  return {
+    current,
+    last: last ? { exercise: last.exercise, winnerName: last.winner_name, winnerWeight: last.winner_weight, endDate: last.end_date } : null,
+  };
+}
+
 // ── Router ──────────────────────────────────────────────────────────────────
 export async function handleV2(c: Ctx): Promise<boolean> {
   const { pool, req, res, path, method } = c;
@@ -470,7 +644,8 @@ export async function handleV2(c: Ctx): Promise<boolean> {
   const routes = [
     "/home", "/week", "/weight", "/checkin/skip", "/workouts", "/exercise-history", "/prs",
     "/meals", "/meal-scan", "/nutrition-goal", "/transformation", "/transformation/photo", "/squad",
-    "/squad/encourage", "/rest-days",
+    "/squad/encourage", "/rest-days", "/squad/messages", "/squad/report", "/squad/block",
+    "/squad/challenge", "/squad/challenge/vote", "/squad/challenge/start", "/squad/challenge/cancel", "/squad/sharing",
   ];
   if (!routes.includes(path)) return false;
   await ensureV2Tables(pool);
@@ -550,6 +725,30 @@ export async function handleV2(c: Ctx): Promise<boolean> {
       await pool.query("DELETE FROM weight_entries WHERE user_id = $1 AND local_date = $2", [uid, today]);
       await pool.query("INSERT INTO weight_entries (user_id, lbs, local_date) VALUES ($1,$2,$3)", [uid, Math.round(lbs * 10) / 10, today]);
       await pool.query("UPDATE users SET weight_lbs = $1, weight_prompt_snoozed_until = NULL WHERE id = $2", [lbs, uid]);
+      // Squad post when they're down vs. their previous check-in. Only the
+      // amount lost is shared — never their actual body weight.
+      try {
+        const prev = (await pool.query(
+          "SELECT lbs FROM weight_entries WHERE user_id = $1 AND local_date < $2 ORDER BY local_date DESC, created_at DESC LIMIT 1",
+          [uid, today],
+        )).rows[0];
+        const share = (await pool.query("SELECT share_weight_loss FROM users WHERE id = $1", [uid])).rows[0]?.share_weight_loss !== false;
+        const lost = prev ? Math.round((Number(prev.lbs) - lbs) * 10) / 10 : 0;
+        // Re-weighing the same day updates today's post instead of adding another.
+        const existing = await pool.query(
+          "SELECT id FROM group_activity WHERE user_id = $1 AND activity_type = 'weight_loss' AND payload->>'localDate' = $2",
+          [uid, today],
+        );
+        if (share && lost >= 0.5) {
+          if (existing.rows.length) {
+            await pool.query("UPDATE group_activity SET payload = $1::jsonb WHERE user_id = $2 AND activity_type = 'weight_loss' AND payload->>'localDate' = $3", [JSON.stringify({ lost, localDate: today }), uid, today]);
+          } else {
+            await emitToSquads(pool, uid, "weight_loss", { lost, localDate: today });
+          }
+        } else if (existing.rows.length) {
+          await pool.query("DELETE FROM group_activity WHERE user_id = $1 AND activity_type = 'weight_loss' AND payload->>'localDate' = $2", [uid, today]);
+        }
+      } catch (e) { console.error("[weight squad post]", e); }
       return res.json({ ok: true }), true;
     }
     if (method === "DELETE") {
@@ -601,22 +800,51 @@ export async function handleV2(c: Ctx): Promise<boolean> {
       }), true;
     }
     if (method === "PATCH") {
+      // Edit a logged workout from any day: change its type and/or its exercises.
       const id = Number(q.id || body.id);
-      const details = sanitizeDetails(body.details);
-      if (!details) return res.status(400).json({ error: "details.exercises required" }), true;
-      const r = await pool.query(
-        `UPDATE workouts SET details = $1::jsonb, mode = 'detailed', updated_at = NOW(),
-                exercise_names = $2::jsonb
-          WHERE user_id = $3 AND id = $4 RETURNING id`,
-        [JSON.stringify(details), JSON.stringify(details.exercises.map((e: any) => e.name)), uid, id],
-      );
-      if (!r.rows.length) return res.status(404).json({ error: "Workout not found" }), true;
-      const prs = await detectPRs(pool, uid, id, details);
-      for (const p of prs) await emitToSquads(pool, uid, "pr", p).catch(() => {});
+      const cur = (await pool.query("SELECT id, category FROM workouts WHERE user_id = $1 AND id = $2", [uid, id])).rows[0];
+      if (!cur) return res.status(404).json({ error: "Workout not found" }), true;
+      const newCat = typeof body.category === "string" && body.category.trim() ? body.category.trim().slice(0, 80) : null;
+      const details = body.details !== undefined ? sanitizeDetails(body.details) : null;
+      if (!newCat && !details) return res.status(400).json({ error: "Nothing to update" }), true;
+      if (newCat) {
+        await pool.query("UPDATE workouts SET category = $1, updated_at = NOW() WHERE user_id = $2 AND id = $3", [newCat, uid, id]);
+        // Keep the squad post in sync with the new type.
+        const norm = normalizeCategory(newCat);
+        let label = CATEGORY_LABEL[norm];
+        if (!label) {
+          const cw = (await pool.query("SELECT name FROM custom_workout_days WHERE user_id = $1 AND key = $2", [uid, newCat]).catch(() => ({ rows: [] as any[] }))).rows[0];
+          label = cw?.name || "a workout";
+        }
+        await pool.query(
+          `UPDATE group_activity SET payload = payload || $1::jsonb
+            WHERE user_id = $2 AND activity_type = 'workout_complete' AND payload->>'workoutId' = $3`,
+          [JSON.stringify({ category: norm, label }), uid, String(id)],
+        );
+      }
+      let prs: { exercise: string; weight: number }[] = [];
+      if (details) {
+        await pool.query(
+          `UPDATE workouts SET details = $1::jsonb, mode = 'detailed', updated_at = NOW(), exercise_names = $2::jsonb
+            WHERE user_id = $3 AND id = $4`,
+          [JSON.stringify(details), JSON.stringify(details.exercises.map((e: any) => e.name)), uid, id],
+        );
+        prs = await detectPRs(pool, uid, id, details);
+        for (const p of prs) {
+          // Don't re-post the same PR if they edit the workout again.
+          const dup = await pool.query(
+            "SELECT 1 FROM group_activity WHERE user_id = $1 AND activity_type = 'pr' AND lower(payload->>'exercise') = lower($2) AND (payload->>'weight')::float >= $3 LIMIT 1",
+            [uid, p.exercise, p.weight],
+          );
+          if (!dup.rows.length) await emitToSquads(pool, uid, "pr", p).catch(() => {});
+        }
+      }
       return res.json({ ok: true, id, prs }), true;
     }
     if (method === "DELETE") {
+      // User removing their own workout: also take down its squad post.
       await pool.query("DELETE FROM workouts WHERE user_id = $1 AND id = $2", [uid, Number(q.id)]);
+      await pool.query("DELETE FROM group_activity WHERE user_id = $1 AND activity_type = 'workout_complete' AND payload->>'workoutId' = $2", [uid, String(Number(q.id))]).catch(() => {});
       return res.json({ ok: true }), true;
     }
   }
@@ -807,6 +1035,134 @@ export async function handleV2(c: Ctx): Promise<boolean> {
       "INSERT INTO group_activity (group_id, user_id, activity_type, payload, bananas_earned) VALUES ($1,$2,'encouragement',$3::jsonb,0)",
       [shared.rows[0].group_id, uid, JSON.stringify({ toName: to?.name || "" })],
     );
+    return res.json({ ok: true }), true;
+  }
+
+
+  // ── Squad chat (members only) ──
+  if (path === "/squad/messages") {
+    const gid = Number(q.groupId || body.groupId);
+    if (!(await isMember(pool, gid, uid))) return res.status(403).json({ error: "You're not in this squad" }), true;
+    if (method === "GET") {
+      const r = await pool.query(
+        `SELECT m.id, m.user_id, m.body, m.icon, m.created_at, u.name, u.profile_pic
+           FROM squad_messages m JOIN users u ON u.id = m.user_id
+          WHERE m.group_id = $1 AND m.deleted_at IS NULL AND m.hidden = FALSE
+            AND m.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $2)
+            AND m.id NOT IN (SELECT message_id FROM content_reports WHERE reporter_id = $2 AND message_id IS NOT NULL)
+          ORDER BY m.created_at DESC LIMIT 100`,
+        [gid, uid],
+      );
+      return res.json({
+        messages: r.rows.reverse().map((m: any) => ({
+          id: m.id, userId: m.user_id, name: m.name || "Member", body: m.body, icon: m.icon,
+          avatarUrl: m.profile_pic && String(m.profile_pic).length < 400_000 ? m.profile_pic : null,
+          createdAt: m.created_at, isMe: m.user_id === uid,
+        })),
+      }), true;
+    }
+    if (method === "POST") {
+      const icon = typeof body.icon === "string" && CHAT_ICONS.includes(body.icon) ? body.icon : null;
+      const text = cleanText(String(body.body || "")).slice(0, 500);
+      if (!text && !icon) return res.status(400).json({ error: "Type a message or pick an icon" }), true;
+      const recent = await pool.query("SELECT COUNT(*)::int n FROM squad_messages WHERE user_id = $1 AND created_at > NOW() - INTERVAL '1 minute'", [uid]);
+      if (recent.rows[0].n >= 20) return res.status(429).json({ error: "Slow down a little. Try again in a minute." }), true;
+      const r = await pool.query("INSERT INTO squad_messages (group_id, user_id, body, icon) VALUES ($1,$2,$3,$4) RETURNING id", [gid, uid, text, icon]);
+      return res.json({ ok: true, id: r.rows[0].id }), true;
+    }
+    if (method === "DELETE") {
+      // Soft delete, own messages only.
+      await pool.query("UPDATE squad_messages SET deleted_at = NOW() WHERE id = $1 AND user_id = $2 AND group_id = $3", [Number(q.id), uid, gid]);
+      return res.json({ ok: true }), true;
+    }
+  }
+
+  // ── Report a message or member ──
+  if (path === "/squad/report" && method === "POST") {
+    const messageId = body.messageId ? Number(body.messageId) : null;
+    let reportedUserId = body.userId ? Number(body.userId) : null;
+    if (messageId) {
+      const m = (await pool.query("SELECT user_id, group_id FROM squad_messages WHERE id = $1", [messageId])).rows[0];
+      if (!m || !(await isMember(pool, m.group_id, uid))) return res.status(404).json({ error: "Message not found" }), true;
+      reportedUserId = m.user_id;
+    }
+    if (!reportedUserId || reportedUserId === uid) return res.status(400).json({ error: "Nothing to report" }), true;
+    await pool.query("INSERT INTO content_reports (reporter_id, message_id, reported_user_id, reason) VALUES ($1,$2,$3,$4)",
+      [uid, messageId, reportedUserId, String(body.reason || "").slice(0, 300)]);
+    // Two separate reports on the same message hide it for everyone pending review.
+    if (messageId) {
+      const n = (await pool.query("SELECT COUNT(DISTINCT reporter_id)::int n FROM content_reports WHERE message_id = $1", [messageId])).rows[0].n;
+      if (n >= 2) await pool.query("UPDATE squad_messages SET hidden = TRUE WHERE id = $1", [messageId]);
+    }
+    return res.json({ ok: true }), true;
+  }
+
+  // ── Block / unblock a member (hides their messages and posts for you) ──
+  if (path === "/squad/block") {
+    const other = Number(body.userId || q.userId);
+    if (!other || other === uid) return res.status(400).json({ error: "Invalid member" }), true;
+    if (method === "POST") {
+      await pool.query("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [uid, other]);
+      return res.json({ ok: true }), true;
+    }
+    if (method === "DELETE") {
+      await pool.query("DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2", [uid, other]);
+      return res.json({ ok: true }), true;
+    }
+  }
+
+  // ── Share weight loss with squads (on by default) ──
+  if (path === "/squad/sharing" && (method === "PATCH" || method === "POST")) {
+    await pool.query("UPDATE users SET share_weight_loss = $1 WHERE id = $2", [body.shareWeightLoss !== false, uid]);
+    return res.json({ ok: true }), true;
+  }
+
+  // ── PR challenges ──
+  if (path === "/squad/challenge") {
+    const gid = Number(q.groupId || body.groupId);
+    if (!(await isMember(pool, gid, uid))) return res.status(403).json({ error: "You're not in this squad" }), true;
+    if (method === "GET") return res.json(await challengePayload(pool, gid, uid, today)), true;
+    if (method === "POST") {
+      const open = await pool.query("SELECT 1 FROM squad_challenges WHERE group_id = $1 AND status IN ('voting','active')", [gid]);
+      if (open.rows.length) return res.status(409).json({ error: "This squad already has a challenge going" }), true;
+      const options = Array.from(new Set<string>((Array.isArray(body.options) ? body.options : [])
+        .map((o: any) => cleanText(String(o || "")).trim().slice(0, 60)).filter(Boolean))).slice(0, 4);
+      if (options.length < 1) return res.status(400).json({ error: "Pick at least one lift" }), true;
+      const dur = [7, 14, 30].includes(Number(body.durationDays)) ? Number(body.durationDays) : 7;
+      const r = await pool.query("INSERT INTO squad_challenges (group_id, created_by, options, duration_days) VALUES ($1,$2,$3::jsonb,$4) RETURNING id",
+        [gid, uid, JSON.stringify(options), dur]);
+      // One option = nothing to vote on, start right away.
+      if (options.length === 1) await startChallenge(pool, r.rows[0].id, today);
+      return res.json({ ok: true, id: r.rows[0].id }), true;
+    }
+  }
+  if (path === "/squad/challenge/vote" && method === "POST") {
+    const ch = (await pool.query("SELECT * FROM squad_challenges WHERE id = $1", [Number(body.challengeId)])).rows[0];
+    if (!ch || !(await isMember(pool, ch.group_id, uid))) return res.status(404).json({ error: "Challenge not found" }), true;
+    if (ch.status !== "voting") return res.status(409).json({ error: "Voting is closed" }), true;
+    const option = String(body.option || "");
+    if (!ch.options.includes(option)) return res.status(400).json({ error: "Not an option" }), true;
+    await pool.query(`INSERT INTO challenge_votes (challenge_id, user_id, option) VALUES ($1,$2,$3)
+      ON CONFLICT (challenge_id, user_id) DO UPDATE SET option = EXCLUDED.option`, [ch.id, uid, option]);
+    // Everyone has voted → start automatically.
+    const counts = (await pool.query(
+      "SELECT (SELECT COUNT(*)::int FROM group_members WHERE group_id = $1) members, (SELECT COUNT(*)::int FROM challenge_votes WHERE challenge_id = $2) votes",
+      [ch.group_id, ch.id],
+    )).rows[0];
+    if (counts.votes >= counts.members) await startChallenge(pool, ch.id, today);
+    return res.json({ ok: true }), true;
+  }
+  if ((path === "/squad/challenge/start" || path === "/squad/challenge/cancel") && method === "POST") {
+    const ch = (await pool.query("SELECT * FROM squad_challenges WHERE id = $1", [Number(body.challengeId)])).rows[0];
+    if (!ch || !(await isMember(pool, ch.group_id, uid))) return res.status(404).json({ error: "Challenge not found" }), true;
+    if (ch.created_by !== uid) return res.status(403).json({ error: "Only the person who set up the challenge can do that" }), true;
+    if (path.endsWith("/start")) {
+      if (ch.status !== "voting") return res.status(409).json({ error: "Already started" }), true;
+      await startChallenge(pool, ch.id, today);
+    } else {
+      if (!["voting", "active"].includes(ch.status)) return res.status(409).json({ error: "Challenge is over" }), true;
+      await pool.query("UPDATE squad_challenges SET status = 'cancelled' WHERE id = $1", [ch.id]);
+    }
     return res.json({ ok: true }), true;
   }
 

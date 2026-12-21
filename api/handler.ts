@@ -1110,8 +1110,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let prs: { exercise: string; weight: number }[] = [];
       try {
         const norm = normalizeCategory(category);
-        const label = CATEGORY_LABEL[norm] || (category.startsWith("custom") ? "a workout" : category);
-        await emitToSquads(pool, user.id, "workout_complete", { category: norm, label });
+        let label = CATEGORY_LABEL[norm] || (category.startsWith("custom") ? "a workout" : category);
+        if (category.startsWith("custom")) {
+          const cw = (await pool.query("SELECT name FROM custom_workout_days WHERE user_id = $1 AND key = $2", [user.id, category]).catch(() => ({ rows: [] as any[] }))).rows[0];
+          if (cw?.name) label = cw.name;
+        }
+        await emitToSquads(pool, user.id, "workout_complete", { category: norm, label, workoutId: insertRes.rows[0].id, localDate });
         if (details) {
           prs = await detectPRs(pool, user.id, insertRes.rows[0].id, details);
           for (const p of prs) await emitToSquads(pool, user.id, "pr", p);
