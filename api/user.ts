@@ -62,6 +62,7 @@ function rowToUser(row: any) {
     themeOverride: row.theme_override ?? null,
     isTrainer: row.is_trainer ?? false,
     weightLbs: row.weight_lbs ?? null,
+    heightIn: row.height_in ?? null,
     pendingJoinCode: row.pending_join_code ?? null,
   };
 }
