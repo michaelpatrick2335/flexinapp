@@ -127,7 +127,7 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
           <GhostButton onClick={() => setSheet("join")} style={{ marginTop: 10 }}>Join with a code</GhostButton>
         </Card>
       ) : (
-        <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, marginTop: 14 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, padding: 4, borderRadius: 14, background: t.bgInput, border: `1px solid ${t.border}` }}>
             {([["feed", "Feed"], ["chat", "Chat"], ["challenge", "PR Challenge"]] as const).map(([k, l]) => (
               <button key={k} data-testid={`squad-tab-${k}`} onClick={() => setTab(k)} style={{ padding: "9px 4px", borderRadius: 10, border: "none", cursor: "pointer", fontWeight: 800, fontSize: 14, background: tab === k ? t.accent : "transparent", color: tab === k ? t.accentText : t.textMuted }}>{l}</button>

@@ -66,7 +66,7 @@ export function SquadChat({ groupId, toast, onBlocked }: { groupId: number; toas
   const menuBtn: React.CSSProperties = { width: "100%", textAlign: "left", padding: "13px 14px", marginBottom: 8, borderRadius: 12, background: t.bgInput, border: `1px solid ${t.border}`, color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, width: "100%" }}>
       <div style={{ fontSize: 12, color: t.textDim, textAlign: "center" }}>Only your squad can see this chat. Keep it respectful. Tap a message to report it or block someone.</div>
       <div style={{ background: t.bgElevated, border: `1px solid ${t.border}`, borderRadius: 18, padding: 12, minHeight: 260, maxHeight: "52vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }} data-testid="chat-list">
         {!msgs.length && <div style={{ color: t.textMuted, fontSize: 14, textAlign: "center", margin: "auto" }}>No messages yet. Say hi or send a 💪</div>}
@@ -97,9 +97,9 @@ export function SquadChat({ groupId, toast, onBlocked }: { groupId: number; toas
         <div ref={endRef} />
       </div>
 
-      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(8, minmax(0, 1fr))", gap: 5 }}>
         {CHAT_ICONS.map((ic) => (
-          <button key={ic} onClick={() => send({ icon: ic })} disabled={sending} data-testid={`chat-icon-${ic}`} style={{ flex: "0 0 auto", width: 44, height: 40, borderRadius: 12, border: `1px solid ${t.border}`, background: t.bgInput, fontSize: 20, cursor: "pointer" }}>{ic}</button>
+          <button key={ic} onClick={() => send({ icon: ic })} disabled={sending} data-testid={`chat-icon-${ic}`} style={{ minWidth: 0, height: 40, padding: 0, borderRadius: 12, border: `1px solid ${t.border}`, background: t.bgInput, fontSize: 20, cursor: "pointer" }}>{ic}</button>
         ))}
       </div>
       <div style={{ display: "flex", gap: 8 }}>
