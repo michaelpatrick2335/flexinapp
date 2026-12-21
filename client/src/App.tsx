@@ -9,8 +9,7 @@ import { clearCustomExercisesForCurrentUser } from "@/lib/custom-breath-exercise
 import { Welcome } from "@/pages/Welcome";
 import { LoginEmail } from "@/pages/LoginEmail";
 import { useThemeControls, resetThemeToBlue } from "@/lib/ThemeProvider";
-import { CreateAccount } from "@/pages/CreateAccount";
-import { NameEmail } from "@/pages/NameEmail";
+import { SignupName, SignupBody, CreatingProfile } from "@/pages/SignupFlow";
 import { SexSelect } from "@/pages/SexSelect";
 import { Profile } from "@/pages/Profile";
 import { NotificationSettings } from "@/pages/NotificationSettings";
@@ -43,7 +42,7 @@ type AuthMode = "welcome" | "signup" | "login" | "trainer";
 //   "create"      → Screen 2 (Create Account: Apple/Google/Email)
 //   "name-email"  → Screen 3 (Name & Email)
 //   "sex"         → Screen 4 (Sex Select)
-type SignupStep = "create" | "name-email" | "sex" | "avatar";
+type SignupStep = "name-email" | "sex" | "body" | "creating";
 
 function AppContent() {
   // Local flag: once user taps a level, go straight to Dashboard — no re-fetch needed
@@ -51,16 +50,14 @@ function AppContent() {
   // Which auth screen to show when no user is logged in
   const [authMode, setAuthMode] = useState<AuthMode>("welcome");
   // Sub-step inside the signup/trainer flow
-  const [signupStep, setSignupStep] = useState<SignupStep>("create");
+  const [signupStep, setSignupStep] = useState<SignupStep>("name-email");
   // Buffered signup data — collected across Screens 3 & 4 before final submit
-  const [signupName, setSignupName] = useState("");
+  const [signupFirst, setSignupFirst] = useState("");
+  const [signupLast, setSignupLast] = useState("");
   const [signupEmail, setSignupEmail] = useState("");
-  const [signupAge, setSignupAge] = useState<number | null>(null);
-  const [signupWeight, setSignupWeight] = useState<number | null>(null);
-  // Buffered sex / theme — picked at SexSelect, submitted at Avatar step
+  const [signupBody, setSignupBody] = useState({ feet: "", inches: "", lbs: "" });
   const [signupSex, setSignupSex] = useState<"male" | "female" | null>(null);
   const [signupThemeOverride, setSignupThemeOverride] = useState<string | null>(null);
-  const [signupAvatarId, setSignupAvatarId] = useState<string | null>(null);
 
   // Capture ?join=CODE from URL once on mount and stash so signup/login can auto-join
   useEffect(() => {
@@ -187,149 +184,94 @@ function AppContent() {
     if (authMode === "welcome") {
       return (
         <Welcome
-          onGetStarted={() => setAuthMode("signup")}
+          onGetStarted={() => { setSignupStep("name-email"); setAuthMode("signup"); }}
           onLogIn={() => setAuthMode("login")}
           onTrainerSignup={() => setAuthMode("trainer")}
         />
       );
     }
 
-    // Signup & trainer signup both start at the Create Account screen.
-    // Trainer path will later flag isTrainer=true after auth completes.
+    // Signup: name + email → man/woman (theme flips) → height + weight →
+    // "Creating your profile" → Home. No avatars.
     if (authMode === "signup" || authMode === "trainer") {
-      if (signupStep === "create") {
-        return (
-          <CreateAccount
-            onApple={() => {
-              // TODO: native Sign in with Apple bridge (Capacitor plugin)
-              // For now, fall through to the legacy onboarding so dev can keep moving.
-              setAuthMode("login");
-            }}
-            onGoogle={() => {
-              // TODO: Google OAuth
-              setAuthMode("login");
-            }}
-            onEmail={() => setSignupStep("name-email")}
-            onLogIn={() => setAuthMode("login")}
-            onBack={() => {
-              setSignupStep("create");
-              setAuthMode("welcome");
-            }}
-          />
-        );
-      }
-
       if (signupStep === "name-email") {
         return (
-          <NameEmail
-            initialName={signupName}
-            initialEmail={signupEmail}
-            initialAge={signupAge != null ? String(signupAge) : ""}
-            initialWeight={signupWeight != null ? String(signupWeight) : ""}
-            onContinue={({ name, email, age, weightLbs }) => {
-              setSignupName(name);
-              setSignupEmail(email);
-              setSignupAge(age);
-              setSignupWeight(weightLbs);
+          <SignupName
+            initial={{ first: signupFirst, last: signupLast, email: signupEmail }}
+            onContinue={({ first, last, email }) => {
+              setSignupFirst(first); setSignupLast(last); setSignupEmail(email);
               setSignupStep("sex");
             }}
-            onBack={() => setSignupStep("create")}
+            onBack={() => { resetThemeToBlue(); setAuthMode("welcome"); }}
+            onLogIn={() => { resetThemeToBlue(); setAuthMode("login"); }}
           />
         );
       }
-
       if (signupStep === "sex") {
-        // Screen 4: pick sex + theme, buffer them, then advance to Avatar step.
         return (
           <SexSelect
             onContinue={({ sex, themeOverride }) => {
-              setSignupSex(sex);
+              setSignupSex(sex as any);
               setSignupThemeOverride(themeOverride ?? null);
-              setSignupStep("avatar");
+              setSignupStep("body");
             }}
             onBack={() => setSignupStep("name-email")}
           />
         );
       }
-
-      // signupStep === "avatar" — Screen 5. Pick body-type avatar, then
-      // submit the full buffered signup payload (name + email + age + weight
-      // + sex + themeOverride + avatarBodyType + isTrainer) to the server.
+      if (signupStep === "body") {
+        return (
+          <SignupBody
+            initial={signupBody}
+            onContinue={(d) => { setSignupBody({ feet: d.feet, inches: d.inches, lbs: d.lbs }); setSignupStep("creating"); }}
+            onBack={() => setSignupStep("sex")}
+          />
+        );
+      }
       return (
         <SignupSubmitter
-          onContinue={async (avatarId: any) => {
-            setSignupAvatarId(avatarId);
+          onBack={() => setSignupStep("body")}
+          submit={async () => {
             const apiBase = Capacitor.isNativePlatform() ? "https://www.flexinfitapp.com" : "";
-            try {
-              const r = await fetch(`${apiBase}/api/signup`, {
+            const name = `${signupFirst} ${signupLast}`.trim();
+            const heightIn = Number(signupBody.feet) * 12 + Number(signupBody.inches || 0);
+            const weightLbs = Math.round(Number(signupBody.lbs) * 10) / 10;
+            const d = new Date();
+            const localDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+            const profile = { name, sex: signupSex, themeOverride: signupThemeOverride, heightIn, weightLbs };
+            const r = await fetch(`${apiBase}/api/signup`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...profile, email: signupEmail, isTrainer: authMode === "trainer", localDate }),
+            });
+            if (r.ok) {
+              setUserEmail(signupEmail);
+              await queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+              return true;
+            }
+            // 409 = account already exists → log in and update the profile.
+            if (r.status === 409) {
+              const loginRes = await fetch(`${apiBase}/api/login`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  name: signupName,
-                  email: signupEmail,
-                  sex: signupSex,
-                  themeOverride: signupThemeOverride,
-                  isTrainer: authMode === "trainer",
-                  age: signupAge,
-                  weightLbs: signupWeight,
-                  avatarBodyType: avatarId,
-                }),
+                body: JSON.stringify({ email: signupEmail }),
               });
-              if (r.ok) {
-                // Brand-new account created. The server marks the user premium
-                // during the TestFlight beta so they route straight into Home.
+              if (loginRes.ok) {
                 setUserEmail(signupEmail);
+                try {
+                  await fetch(`${apiBase}/api/user`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json", "x-user-email": signupEmail },
+                    body: JSON.stringify(profile),
+                  });
+                } catch {}
                 await queryClient.invalidateQueries({ queryKey: ["/api/user"] });
-                return;
+                return true;
               }
-              // 409 = account already exists with this email. Log the user in
-              // automatically with the same email so they don't get dumped
-              // back to a confusing legacy login screen. The chosen avatar /
-              // sex / weight are buffered in component state; we'll persist
-              // them post-login via PATCH /api/user.
-              if (r.status === 409) {
-                const loginRes = await fetch(`${apiBase}/api/login`, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ email: signupEmail }),
-                });
-                if (loginRes.ok) {
-                  setUserEmail(signupEmail);
-                  // Best-effort: push the freshly-picked profile fields onto
-                  // the existing account so the Home screen avatar matches
-                  // what they just selected. Failures are non-fatal.
-                  try {
-                    await fetch(`${apiBase}/api/user`, {
-                      method: "PATCH",
-                      headers: {
-                        "Content-Type": "application/json",
-                        "x-user-email": signupEmail,
-                      },
-                      body: JSON.stringify({
-                        name: signupName,
-                        sex: signupSex,
-                        themeOverride: signupThemeOverride,
-                        age: signupAge,
-                        weightLbs: signupWeight,
-                        avatarBodyType: avatarId,
-                      }),
-                    });
-                  } catch {}
-                  queryClient.invalidateQueries({ queryKey: ["/api/user"] });
-                  return;
-                }
-              }
-              // Any other failure: surface to console; stay on avatar screen
-              // so the user can retry instead of dumping them to a stale
-              // legacy login UI.
-              console.error("[flexin] signup failed", r.status);
-              alert("Couldn't finish signup. Please check your connection and try again.");
-            } catch (err) {
-              console.error("[flexin] signup network error", err);
-              alert("Network error. Please try again.");
             }
+            console.error("[flexin] signup failed", r.status);
+            return false;
           }}
-          onBack={() => setSignupStep("sex")}
         />
       );
     }
@@ -338,7 +280,7 @@ function AppContent() {
     return (
       <LoginEmail
         onBack={() => setAuthMode("welcome")}
-        onCreateAccount={() => { setSignupStep("create"); setAuthMode("signup"); }}
+        onCreateAccount={() => { setSignupStep("name-email"); setAuthMode("signup"); }}
       />
     );
   }
@@ -360,7 +302,7 @@ function AppContent() {
     return (
       <LoginEmail
         onBack={() => { clearUserEmail(); queryClient.setQueryData(["/api/user"], null); setAuthMode("welcome"); }}
-        onCreateAccount={() => { clearUserEmail(); queryClient.setQueryData(["/api/user"], null); setSignupStep("create"); setAuthMode("signup"); }}
+        onCreateAccount={() => { clearUserEmail(); queryClient.setQueryData(["/api/user"], null); setSignupStep("name-email"); setAuthMode("signup"); }}
       />
     );
   }
@@ -377,27 +319,21 @@ function AppContent() {
   return <AuthenticatedShell />;
 }
 
-function SignupSubmitter({ onContinue, onBack }: { onContinue: (avatarId: any) => Promise<void>; onBack: () => void }) {
-  // v2: the avatar picker is retired. Submit signup straight away; if it
-  // fails, the user can retry or go back (the original handler alerts).
+function SignupSubmitter({ submit, onBack }: { submit: () => Promise<boolean>; onBack: () => void }) {
+  // Shows "Creating your profile…" for at least ~1.6s while the account is
+  // created, then App re-renders into Home once /api/user resolves.
   const [attempt, setAttempt] = useState(0);
-  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
-    setDone(false);
-    onContinue(null).finally(() => { if (live) setDone(true); });
+    setError("");
+    const minWait = new Promise((r) => setTimeout(r, 1600));
+    Promise.all([submit().catch(() => false), minWait]).then(([ok]) => {
+      if (live && !ok) setError("Couldn't create your profile. Check your connection and try again.");
+    });
     return () => { live = false; };
   }, [attempt]);
-  if (!done) return <FlexinLoader />;
-  return (
-    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24, textAlign: "center" }}>
-      <div>
-        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 16 }}>Finishing your account…</div>
-        <button onClick={() => setAttempt((a) => a + 1)} style={{ padding: "12px 24px", borderRadius: 12, border: "none", background: "#1E5FFF", color: "#fff", fontWeight: 800, marginRight: 8 }}>Try again</button>
-        <button onClick={onBack} style={{ padding: "12px 24px", borderRadius: 12, border: "1px solid #444", background: "transparent", color: "inherit", fontWeight: 700 }}>Back</button>
-      </div>
-    </div>
-  );
+  return <CreatingProfile error={error} onRetry={() => setAttempt((a) => a + 1)} onBack={onBack} />;
 }
 
 type Screen =

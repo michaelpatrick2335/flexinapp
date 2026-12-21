@@ -144,8 +144,8 @@ export function SexSelect({ onContinue, onBack }: SexSelectProps) {
             />
           </div>
 
-          {/* "Prefer not to answer" */}
-          <div style={{ textAlign: "center", marginTop: 6, zIndex: 1 }}>
+          {/* "Prefer not to answer" — hidden: man or woman only */}
+          <div style={{ display: "none", textAlign: "center", marginTop: 6, zIndex: 1 }}>
             <button
               onClick={handlePreferNot}
               data-testid="button-prefer-not"

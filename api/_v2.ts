@@ -54,6 +54,7 @@ export async function ensureV2Tables(pool: Pool) {
   if (v2Ready) return;
   await pool.query(`
     ALTER TABLE users ADD COLUMN IF NOT EXISTS protein_goal_g INTEGER;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS height_in INTEGER;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS weight_prompt_snoozed_until TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_prompt_snoozed_until TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS rest_days JSONB NOT NULL DEFAULT '[]'::jsonb;

@@ -70,7 +70,7 @@ export const BLUE_THEME: Theme = {
 // ── Theme: Pink (default for female) ───────────────────────────────────────
 export const PINK_THEME: Theme = {
   name: "pink",
-  bg: "#fdf2f7",
+  bg: "#ffffff",
   bgElevated: "#ffffff",
   bgInput: "#fff5fa",
   text: "#1a0a14",

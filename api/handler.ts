@@ -411,6 +411,7 @@ function rowToUser(row: any) {
     isTrainer: row.is_trainer ?? false,
     age: row.age ?? null,
     weightLbs: row.weight_lbs ?? null,
+    heightIn: row.height_in ?? null,
     avatarBodyType: row.avatar_body_type ?? null,
     goalAvatarBodyType: row.goal_avatar_body_type ?? null,
     formLevel: row.form_level ?? 1,
@@ -461,7 +462,7 @@ const COL_MAP: Record<string, string> = {
   profilePic: "profile_pic", homePhoto: "home_photo", activeMusicTrack: "active_music_track", email: "email",
   activeGroupId: "active_group_id",
   sex: "sex", themeOverride: "theme_override", isTrainer: "is_trainer",
-  age: "age", weightLbs: "weight_lbs", avatarBodyType: "avatar_body_type",
+  age: "age", weightLbs: "weight_lbs", heightIn: "height_in", avatarBodyType: "avatar_body_type",
   goalAvatarBodyType: "goal_avatar_body_type",
   formLevel: "form_level", formRank: "form_rank", xp: "xp", xpToNext: "xp_to_next",
 };
@@ -528,6 +529,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (existing.rows.length > 0) {
         return res.status(409).json({ error: "An account already exists with this email. Please log in." });
       }
+      await ensureV2Tables(pool);
       let user = await getOrCreate(pool, signupEmail);
       // TestFlight beta bypass: until the App Store IAP product is approved,
       // every new signup is auto-granted premium so the app routes straight
@@ -559,11 +561,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // weight / avatar). Filtered through COL_MAP — unknown keys are dropped.
       const profilePatch: Record<string, any> = {};
       const b = (req.body || {}) as Record<string, any>;
-      for (const k of ["sex", "themeOverride", "isTrainer", "age", "weightLbs", "avatarBodyType"]) {
+      for (const k of ["sex", "themeOverride", "isTrainer", "age", "weightLbs", "heightIn", "avatarBodyType"]) {
         if (b[k] !== undefined && b[k] !== null && b[k] !== "") profilePatch[k] = b[k];
       }
       if (Object.keys(profilePatch).length) {
         user = await updateUser(pool, user.id, profilePatch);
+      }
+      // Record the signup weight as the first weigh-in so Home's weight card
+      // and protein target work from day one. Best-effort.
+      const w0 = Number(b.weightLbs);
+      if (w0 > 0) {
+        try {
+          const ld = /^\d{4}-\d{2}-\d{2}$/.test(String(b.localDate || "")) ? String(b.localDate) : new Date().toISOString().slice(0, 10);
+          await pool.query("INSERT INTO weight_entries (user_id, lbs, local_date) VALUES ($1, $2, $3)", [user.id, Math.round(w0 * 10) / 10, ld]);
+        } catch (e) { console.error("[signup] first weigh-in failed", e); }
       }
       return res.json(rowToUser(user));
     }

@@ -116,6 +116,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         isPremium: "is_premium", freeSessionsUsed: "free_sessions_used",
         profilePic: "profile_pic", activeMusicTrack: "active_music_track",
         sex: "sex", themeOverride: "theme_override",
+        weightLbs: "weight_lbs", heightIn: "height_in",
       };
       const sets: string[] = [];
       const vals: any[] = [];
