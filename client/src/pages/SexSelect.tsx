@@ -99,7 +99,7 @@ export function SexSelect({ onContinue, onBack }: SexSelectProps) {
             lineHeight: 1.15,
           }}
         >
-          Select your sex
+          Man or woman?
         </h1>
         <p
           style={{
@@ -112,7 +112,7 @@ export function SexSelect({ onContinue, onBack }: SexSelectProps) {
             marginRight: "auto",
           }}
         >
-          Used to personalize your dashboard, workouts, and squad theme.
+          This sets your theme and your protein target.
         </p>
       </div>
 
@@ -268,7 +268,7 @@ function SexCard({
     ? "linear-gradient(180deg, rgba(58,123,255,0.18), rgba(13,63,184,0.10))"
     : "linear-gradient(180deg, rgba(255,107,163,0.18), rgba(230,61,122,0.10))";
   const glow = isMale ? "rgba(30, 95, 255, 0.35)" : "rgba(255, 77, 143, 0.35)";
-  const label = isMale ? "Male" : "Female";
+  const label = isMale ? "Man" : "Woman";
   const symbol = isMale ? "♂" : "♀";
 
   return (

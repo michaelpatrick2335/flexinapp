@@ -233,6 +233,9 @@ function AppContent() {
           onBack={() => setSignupStep("body")}
           submit={async () => {
             const apiBase = Capacitor.isNativePlatform() ? "https://www.flexinfitapp.com" : "";
+            // Keep the "Creating your profile" screen up for ~1.8s minimum.
+            const started = Date.now();
+            const holdLoader = () => new Promise((r) => setTimeout(r, Math.max(0, 1800 - (Date.now() - started))));
             const name = `${signupFirst} ${signupLast}`.trim();
             const heightIn = Number(signupBody.feet) * 12 + Number(signupBody.inches || 0);
             const weightLbs = Math.round(Number(signupBody.lbs) * 10) / 10;
@@ -245,6 +248,7 @@ function AppContent() {
               body: JSON.stringify({ ...profile, email: signupEmail, isTrainer: authMode === "trainer", localDate }),
             });
             if (r.ok) {
+              await holdLoader();
               setUserEmail(signupEmail);
               await queryClient.invalidateQueries({ queryKey: ["/api/user"] });
               return true;
@@ -257,6 +261,7 @@ function AppContent() {
                 body: JSON.stringify({ email: signupEmail }),
               });
               if (loginRes.ok) {
+                await holdLoader();
                 setUserEmail(signupEmail);
                 try {
                   await fetch(`${apiBase}/api/user`, {
@@ -327,8 +332,7 @@ function SignupSubmitter({ submit, onBack }: { submit: () => Promise<boolean>; o
   useEffect(() => {
     let live = true;
     setError("");
-    const minWait = new Promise((r) => setTimeout(r, 1600));
-    Promise.all([submit().catch(() => false), minWait]).then(([ok]) => {
+    submit().catch(() => false).then((ok) => {
       if (live && !ok) setError("Couldn't create your profile. Check your connection and try again.");
     });
     return () => { live = false; };

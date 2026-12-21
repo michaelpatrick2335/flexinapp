@@ -576,6 +576,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           await pool.query("INSERT INTO weight_entries (user_id, lbs, local_date) VALUES ($1, $2, $3)", [user.id, Math.round(w0 * 10) / 10, ld]);
         } catch (e) { console.error("[signup] first weigh-in failed", e); }
       }
+      // New accounts land on a clean Home: no progress-photo prompt in week one.
+      try {
+        const snooze = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+        await pool.query("UPDATE users SET photo_prompt_snoozed_until = $1 WHERE id = $2", [snooze, user.id]);
+      } catch {}
       return res.json(rowToUser(user));
     }
 
