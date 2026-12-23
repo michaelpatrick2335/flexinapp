@@ -34,6 +34,9 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Pool } from "pg";
 import { createHash } from "crypto";
 
+// Gets an in-app notification when squad content is reported.
+const OWNER_EMAIL = "michaelpatrick2335@gmail.com";
+
 type Ctx = {
   pool: Pool;
   req: VercelRequest;
@@ -1131,6 +1134,19 @@ export async function handleV2(c: Ctx): Promise<boolean> {
       const n = (await pool.query("SELECT COUNT(DISTINCT reporter_id)::int n FROM content_reports WHERE message_id = $1", [messageId])).rows[0].n;
       if (n >= 2) await pool.query("UPDATE squad_messages SET hidden = TRUE WHERE id = $1", [messageId]);
     }
+    // Tell the app owner in their in-app notifications (no email). The message
+    // text and the reporter's name are left out on purpose; both stay in content_reports.
+    try {
+      const who = (await pool.query("SELECT name FROM users WHERE id = $1", [reportedUserId])).rows[0]?.name || "a member";
+      const squad = messageId
+        ? (await pool.query("SELECT g.name FROM squad_messages m JOIN groups g ON g.id = m.group_id WHERE m.id = $1", [messageId])).rows[0]?.name
+        : null;
+      const message = messageId ? `Report: a message from ${who}${squad ? ` in ${squad}` : ""} was reported.` : `Report: ${who} was reported by a squad member.`;
+      await pool.query(
+        "INSERT INTO notifications (recipient_user_id, sender_user_id, type, payload) SELECT id, NULL, 'content_report', $2::jsonb FROM users WHERE lower(email) = $1",
+        [OWNER_EMAIL, JSON.stringify({ message })],
+      );
+    } catch (e) { console.error("[report alert]", e); }
     return res.json({ ok: true }), true;
   }
 
