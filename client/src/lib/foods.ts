@@ -213,7 +213,8 @@ export function searchFoods(query: string, limit = 12): Food[] {
     if (!words.every((w) => all.some((x) => x.startsWith(w)))) continue;
     let score = 0;
     for (const w of words) score += stem(name[0]) === w ? 4 : name[0].startsWith(w) ? 3 : name.some((x) => x.startsWith(w)) ? 2 : 0;
-    scored.push({ f, score: score - name.length * 0.1 });
+    // Shorter names and everyday foods win ties; otherwise list order.
+    scored.push({ f, score: score - norm(f.name.split(",")[0]).split(" ").length * 0.1 + (POPULAR.includes(f.name) ? 2.5 : 0) });
   }
   return scored.sort((a, b) => b.score - a.score).slice(0, limit).map((s) => s.f);
 }

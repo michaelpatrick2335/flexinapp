@@ -85,7 +85,6 @@
     @apply bg-background text-foreground;
     font-family: var(--font-body);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.011em;
     text-rendering: optimizeLegibility;
     min-height: 100dvh;
     /* Theme-driven background, set by ThemeProvider via --theme-bg.

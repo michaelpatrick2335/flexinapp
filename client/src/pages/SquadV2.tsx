@@ -226,7 +226,7 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
                 <div style={{ fontWeight: 700, fontSize: 15 }}>Share weight loss with my squads</div>
                 <div style={{ fontSize: 12, color: t.textMuted, marginTop: 2 }}>Posts how many lbs you're down. Your actual weight is never shared.</div>
               </span>
-              <input type="checkbox" data-testid="share-weight-toggle" checked={data.shareWeightLoss !== false} onChange={(e) => setSharing({ shareWeightLoss: e.target.checked })} style={{ width: 22, height: 22, accentColor: t.accent as any }} />
+              <input type="checkbox" data-testid="share-weight-toggle" checked={data.shareWeightLoss !== false} onChange={(e) => setSharing({ shareWeightLoss: e.target.checked })} style={{ width: 22, height: 22, flexShrink: 0, accentColor: t.accent as any }} />
             </label>
             <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer", marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.border}` }}>
               <span>

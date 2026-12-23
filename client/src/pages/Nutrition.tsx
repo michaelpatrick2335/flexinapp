@@ -249,7 +249,7 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
           These are AI estimates. Check the portions and numbers, then save.
         </div>
       )}
-      <FoodSearch onAdd={addFood} />
+      <FoodSearch onAdd={addFood} suggest={!itemMode && !byHand} />
 
       {itemMode ? (
         <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
@@ -314,18 +314,18 @@ function stepBtn(t: any): React.CSSProperties {
   return { width: 36, height: 36, flexShrink: 0, borderRadius: 10, border: `1px solid ${t.borderStrong}`, background: t.bgInput, color: t.text, fontSize: 20, fontWeight: 600, lineHeight: 1, cursor: "pointer" };
 }
 
-function FoodSearch({ onAdd }: { onAdd: (f: Food) => void }) {
+function FoodSearch({ onAdd, suggest }: { onAdd: (f: Food) => void; suggest: boolean }) {
   const t = useTheme();
   const [q, setQ] = useState("");
   const typed = q.trim().length > 0;
-  const results = typed ? searchFoods(q) : POPULAR_FOODS;
+  const results = typed ? searchFoods(q) : suggest ? POPULAR_FOODS : [];
   return (
     <div>
       <label style={lbl(t)} htmlFor="food-search">Look up protein</label>
       <input id="food-search" data-testid="food-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search egg, chicken breast…" autoComplete="off" autoCorrect="off" style={inputStyle(t)} />
       {typed && !results.length ? (
         <div style={{ fontSize: 14, color: t.textMuted, padding: "12px 2px 0", lineHeight: 1.45 }}>No match for "{q.trim()}". Try a simpler word, or enter the numbers from the label.</div>
-      ) : (
+      ) : results.length > 0 && (
         <div data-testid="food-results" style={{ marginTop: 8, maxHeight: 236, overflowY: "auto", WebkitOverflowScrolling: "touch", border: `1px solid ${t.border}`, borderRadius: 12 }}>
           {results.map((f, i) => (
             <button key={f.name} onClick={() => { onAdd(f); setQ(""); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "transparent", border: "none", borderTop: i ? `1px solid ${t.border}` : "none", color: t.text, textAlign: "left", cursor: "pointer" }}>
