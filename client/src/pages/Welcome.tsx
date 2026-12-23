@@ -1,6 +1,6 @@
 import React from "react";
 import { useTheme } from "@/lib/ThemeProvider";
-import flexinLogo from "@/assets/flexin_logo.png";
+import { Logo } from "@/components/Logo";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Screen 1: Welcome
@@ -58,22 +58,7 @@ export function Welcome({ onGetStarted, onLogIn }: WelcomeProps) {
 
       {/* Logo (centered, glowing) */}
       <div style={{ flex: "0 0 auto", textAlign: "center", marginTop: "auto", marginBottom: "6vh", zIndex: 1 }}>
-        <img
-          src={flexinLogo}
-          alt="Flexin"
-          style={{
-            width: "min(70vw, 320px)",
-            height: "auto",
-            display: "inline-block",
-            // Logo is a transparent-PNG white wordmark. On the pink theme we
-            // tint it to the accent color so it doesn't get lost on the light
-            // background. On dark themes the white wordmark stands on its own.
-            filter:
-              t.name === "pink"
-                ? `drop-shadow(0 0 18px ${t.accentGlow}) brightness(0) saturate(100%) invert(38%) sepia(91%) saturate(2200%) hue-rotate(316deg) brightness(101%) contrast(101%)`
-                : `drop-shadow(0 0 18px ${t.accentGlow})`,
-          }}
-        />
+        <Logo width="min(70vw, 320px)" />
       </div>
 
       {/* CTA buttons */}

@@ -166,7 +166,6 @@ export function LogWorkout({ onBack, onSelectCategory }: LogWorkoutProps) {
                 display: "flex", alignItems: "center", gap: 14,
                 cursor: "pointer",
                 color: isSelected ? t.accentText : t.text,
-                boxShadow: isSelected ? `0 8px 26px ${t.accentGlow}` : "none",
                 textAlign: "left",
                 transition: "all 120ms ease",
               }}
@@ -212,7 +211,6 @@ export function LogWorkout({ onBack, onSelectCategory }: LogWorkoutProps) {
             display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
             cursor: selected ? "pointer" : "not-allowed",
             opacity: selected ? 1 : 0.5,
-            boxShadow: `0 12px 32px ${t.accentGlow}`,
           }}
           data-testid="log-workout-continue"
         >

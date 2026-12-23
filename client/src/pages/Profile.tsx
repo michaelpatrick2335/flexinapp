@@ -4,7 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { useTheme } from "@/lib/ThemeProvider";
 import { apiRequest, getQueryFn } from "@/lib/queryClient";
-import flexinLogo from "@/assets/flexin_logo.png";
+import { Logo } from "@/components/Logo";
 
 // Shrink a data URL to <= maxSide px on the long edge and re-encode as JPEG
 // so we stay well under the backend's 1.5MB limit. Profile pics don't need
@@ -282,16 +282,7 @@ export function Profile({
       {/* ═════════════════════ HEADER ═════════════════════ */}
       <div style={{ paddingTop: "max(env(safe-area-inset-top), 14px)", padding: "14px 18px 0" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <img
-            src={flexinLogo}
-            alt="flexin"
-            style={{
-              height: 22, width: "auto",
-              filter: isFemale
-                ? `drop-shadow(0 0 10px ${t.accentGlow}) brightness(0) saturate(100%) invert(38%) sepia(91%) saturate(2200%) hue-rotate(316deg) brightness(101%) contrast(101%)`
-                : `drop-shadow(0 0 10px ${t.accentGlow})`,
-            }}
-          />
+          <Logo width={44} />
         </div>
 
         <h1 style={{
@@ -310,7 +301,6 @@ export function Profile({
             position: "absolute", inset: 0,
             borderRadius: 84,
             border: `2px solid ${t.accent}`,
-            boxShadow: `0 0 26px ${t.accentGlow}, inset 0 0 16px ${t.accentGlow}`,
           }} />
           {/* Avatar circle — tap to view full screen */}
           <div
@@ -366,7 +356,6 @@ export function Profile({
               border: `2px solid ${t.accent}`,
               display: "grid", placeItems: "center",
               cursor: uploadingAvatar ? "wait" : "pointer",
-              boxShadow: `0 0 10px ${t.accentGlow}`,
               opacity: uploadingAvatar ? 0.6 : 1,
             }}
           >
@@ -857,7 +846,6 @@ function BottomNav({
               background: `linear-gradient(135deg, ${t.gradientFrom}, ${t.gradientTo})`,
               border: "none", cursor: "pointer",
               display: "grid", placeItems: "center",
-              boxShadow: `0 8px 24px ${t.accentGlow}`,
               color: t.accentText,
             }}
           ><HomeIcon color={t.accentText} size={26} /></button>

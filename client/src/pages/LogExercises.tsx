@@ -185,7 +185,7 @@ function ExerciseBlock({ ex, t, onSet, onAddSet, onRemoveSet, onRemove, excludeW
   const isPR = topNow > 0 && topNow > best && !!hist.data;
   const cell: React.CSSProperties = { ...inputStyle(t), padding: "10px 8px", textAlign: "center", fontSize: 16 };
   return (
-    <div style={{ background: t.bgElevated, border: `1px solid ${isPR ? t.accent : t.border}`, borderRadius: 16, padding: 14, boxShadow: isPR ? `0 0 16px ${t.accentGlow}` : "none" }}>
+    <div style={{ background: t.bgElevated, border: `1px solid ${isPR ? t.accent : t.border}`, borderRadius: 16, padding: 14 }}>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
         <div>
           <div style={{ fontSize: 17, fontWeight: 800 }}>{ex.name} {isPR && <span style={{ fontSize: 12, color: t.accent, marginLeft: 6 }}>NEW PR</span>}</div>

@@ -4,6 +4,7 @@ import { queryClient } from "./lib/queryClient";
 import { initRevenueCat } from "./lib/iap";
 import { ThemeProvider } from "./lib/ThemeProvider";
 import App from "./App";
+import "@fontsource-variable/inter/wght.css";
 import "./index.css";
 
 if (!window.location.hash) {

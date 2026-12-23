@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
 import { queryClient, setUserEmail, API_BASE } from "@/lib/queryClient";
 import { identifyUser } from "@/lib/iap";
-import flexinLogo from "@/assets/flexin_logo.png";
+import { Logo } from "@/components/Logo";
 
 // Flexin-branded login for existing users (email only, matches signup).
 // Replaces the legacy MONKy-styled Onboarding screen.
@@ -76,16 +76,7 @@ export function LoginEmail({ onBack, onCreateAccount }: Props) {
       </button>
 
       <div style={{ textAlign: "center", marginTop: "9vh", marginBottom: "5vh", zIndex: 1 }}>
-        <img
-          src={flexinLogo}
-          alt="Flexin"
-          style={{
-            width: "min(52vw, 220px)", height: "auto", display: "inline-block",
-            filter: t.name === "pink"
-              ? `drop-shadow(0 0 18px ${t.accentGlow}) brightness(0) saturate(100%) invert(38%) sepia(91%) saturate(2200%) hue-rotate(316deg) brightness(101%) contrast(101%)`
-              : `drop-shadow(0 0 18px ${t.accentGlow})`,
-          }}
-        />
+        <Logo width="min(52vw, 220px)" />
       </div>
 
       <div style={{ marginBottom: 22, zIndex: 1 }}>

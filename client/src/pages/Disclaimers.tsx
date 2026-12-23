@@ -36,7 +36,7 @@ const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: "SQUADS, CHAT & PR CHALLENGES",
     body: [
-      "Squad members can see your workouts, personal records, and weight-loss milestones. Only the number of pounds lost is shared, never your body weight, and you can turn weight-loss posts off in Squad → Feed. Squad chat is visible only to members of that squad.",
+      "Squad members can see your workouts, personal records, weight-loss milestones, and when you reach your daily protein goal. Only the number of pounds lost is shared, never your body weight, meals or protein numbers, and you can turn weight-loss and protein-goal posts off at the bottom of the Squad page. Squad chat is visible only to members of that squad.",
       "Be respectful. Harassment, hate speech, sexual content, and spam are not allowed. Tap any message to report it or block the sender. Reported content is reviewed, and users who break the rules are removed.",
       "PR challenges are optional and for fun, with no prizes or money involved. Only lift what you can lift safely. Warm up, use good form, and use a spotter or safety bars for heavy attempts. You take part at your own risk. Results are self-reported.",
     ],
@@ -148,7 +148,6 @@ export function Disclaimers({ onBack }: Props) {
               padding: "16px 18px",
               fontSize: 16, fontWeight: 800,
               cursor: "pointer",
-              boxShadow: `0 0 18px ${t.accentGlow}`,
             }}
           >
             I Understand

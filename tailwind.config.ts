@@ -57,9 +57,9 @@ export default {
         midnight: "#0d0f1a",
       },
       fontFamily: {
-        display: ["Chillax", "Plus Jakarta Sans", "sans-serif"],
-        body: ["General Sans", "Inter", "sans-serif"],
-        sans: ["General Sans", "Inter", "sans-serif"],
+        display: ["Inter Variable", "-apple-system", "sans-serif"],
+        body: ["Inter Variable", "-apple-system", "sans-serif"],
+        sans: ["Inter Variable", "-apple-system", "sans-serif"],
       },
       keyframes: {
         breathe: {

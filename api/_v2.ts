@@ -108,6 +108,7 @@ export async function ensureV2Tables(pool: Pool) {
     CREATE INDEX IF NOT EXISTS idx_ai_usage_hash ON ai_usage (user_id, kind, input_hash);
 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS share_weight_loss BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS share_protein_goal BOOLEAN NOT NULL DEFAULT TRUE;
 
     -- Squad chat (members only). Messages are soft-deleted (deleted_at), never hard-deleted.
     CREATE TABLE IF NOT EXISTS squad_messages (
@@ -399,6 +400,8 @@ function activityText(type: string, payload: any, name: string, createdAt?: stri
     }
     case "weight_loss":
       return `${first} is down ${payload?.lost} lbs since their last check-in`;
+    case "protein_goal":
+      return `${first} hit their protein goal`;
     case "challenge_started":
       return `${payload?.exercise} PR challenge started. Ends ${payload?.endLabel || "soon"}.`;
     case "challenge_won":
@@ -413,11 +416,11 @@ function activityText(type: string, payload: any, name: string, createdAt?: stri
       return "";
   }
 }
-const VISIBLE_ACTIVITY = ["workout_complete", "pr", "week_milestone", "encouragement", "weight_loss", "challenge_started", "challenge_won"];
+const VISIBLE_ACTIVITY = ["workout_complete", "pr", "week_milestone", "encouragement", "weight_loss", "protein_goal", "challenge_started", "challenge_won"];
 
 async function squadPayload(c: Ctx, uid: number, today: string) {
   const { pool } = c;
-  const me = (await pool.query("SELECT id, name, active_group_id, rest_days, share_weight_loss FROM users WHERE id = $1", [uid])).rows[0];
+  const me = (await pool.query("SELECT id, name, active_group_id, rest_days, share_weight_loss, share_protein_goal FROM users WHERE id = $1", [uid])).rows[0];
   const groups = (
     await pool.query(
       `SELECT g.id, g.name, g.join_code, (SELECT COUNT(*)::int FROM group_members x WHERE x.group_id = g.id) AS member_count
@@ -495,8 +498,35 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
     weekStart,
     squadWeekTotal: members.reduce((s: number, m: any) => s + m.weekCount, 0),
     shareWeightLoss: me.share_weight_loss !== false,
+    shareProteinGoal: me.share_protein_goal !== false,
     blocked: (await pool.query("SELECT blocked_id FROM user_blocks WHERE blocker_id = $1", [uid])).rows.map((r: any) => r.blocked_id),
   };
+}
+
+// Keeps the "hit their protein goal" squad post in step with that day's meals:
+// one post per day, added when the goal is reached and removed if edits drop
+// the total back under it. The grams and the goal itself are never shared.
+// Returns true only when this change is what reached the goal.
+async function syncProteinGoalPost(pool: Pool, uid: number, date: string, clientToday: unknown, before: number): Promise<boolean> {
+  try {
+    const u = (await pool.query("SELECT protein_goal_g, weight_lbs, share_protein_goal FROM users WHERE id = $1", [uid])).rows[0];
+    const goal = proteinGoalFor(u, u.weight_lbs ? Number(u.weight_lbs) : null);
+    const total = (await nutritionTotals(pool, uid, date)).protein;
+    const hit = total >= goal;
+    const utcToday = new Date().toISOString().slice(0, 10);
+    // Filling in an earlier day shouldn't announce anything to the squad.
+    const isCurrent = typeof clientToday === "string" ? clientToday === date : date >= addDays(utcToday, -1);
+    if (!hit || u.share_protein_goal === false) {
+      await pool.query("DELETE FROM group_activity WHERE user_id = $1 AND activity_type = 'protein_goal' AND payload->>'localDate' = $2", [uid, date]);
+    } else if (isCurrent) {
+      const existing = await pool.query("SELECT 1 FROM group_activity WHERE user_id = $1 AND activity_type = 'protein_goal' AND payload->>'localDate' = $2 LIMIT 1", [uid, date]);
+      if (!existing.rows.length) await emitToSquads(pool, uid, "protein_goal", { localDate: date });
+    }
+    return hit && isCurrent && before < goal;
+  } catch (e) {
+    console.error("[protein squad post]", e);
+    return false;
+  }
 }
 
 export async function emitToSquads(pool: Pool, uid: number, type: string, payload: any) {
@@ -906,21 +936,27 @@ export async function handleV2(c: Ctx): Promise<boolean> {
       const k = items.length ? sum("calories") : body.calories != null && body.calories !== "" ? num(body.calories, 6000) : Math.round(p * 4 + cb * 4 + f * 9);
       const source = body.source === "ai" ? "ai" : "manual";
       if (method === "PATCH") {
+        const day = (await pool.query("SELECT local_date FROM meals WHERE user_id = $1 AND id = $2", [uid, Number(q.id || body.id)])).rows[0]?.local_date;
+        const before = day ? (await nutritionTotals(pool, uid, day)).protein : 0;
         const r = await pool.query(
           "UPDATE meals SET name=$1, items=$2::jsonb, protein_g=$3, carbs_g=$4, fat_g=$5, calories=$6 WHERE user_id=$7 AND id=$8 RETURNING id",
           [name, JSON.stringify(items), p, cb, f, k, uid, Number(q.id || body.id)],
         );
         if (!r.rows.length) return res.status(404).json({ error: "Meal not found" }), true;
-        return res.json({ ok: true }), true;
+        return res.json({ ok: true, goalHit: await syncProteinGoalPost(pool, uid, day, body.clientToday, before) }), true;
       }
+      const before = (await nutritionTotals(pool, uid, today)).protein;
       const r = await pool.query(
         "INSERT INTO meals (user_id, local_date, name, items, protein_g, carbs_g, fat_g, calories, source) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) RETURNING id",
         [uid, today, name, JSON.stringify(items), p, cb, f, k, source],
       );
-      return res.json({ ok: true, id: r.rows[0].id, totals: await nutritionTotals(pool, uid, today) }), true;
+      const goalHit = await syncProteinGoalPost(pool, uid, today, body.clientToday, before);
+      return res.json({ ok: true, id: r.rows[0].id, totals: await nutritionTotals(pool, uid, today), goalHit }), true;
     }
     if (method === "DELETE") {
-      await pool.query("DELETE FROM meals WHERE user_id = $1 AND id = $2", [uid, Number(q.id)]);
+      const gone = await pool.query("DELETE FROM meals WHERE user_id = $1 AND id = $2 RETURNING local_date", [uid, Number(q.id)]);
+      // A deletion can only take a post away, never create one.
+      if (gone.rows.length) await syncProteinGoalPost(pool, uid, gone.rows[0].local_date, "", Infinity);
       return res.json({ ok: true }), true;
     }
   }
@@ -1112,9 +1148,10 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     }
   }
 
-  // ── Share weight loss with squads (on by default) ──
+  // ── What gets shared with squads (both on by default) ──
   if (path === "/squad/sharing" && (method === "PATCH" || method === "POST")) {
-    await pool.query("UPDATE users SET share_weight_loss = $1 WHERE id = $2", [body.shareWeightLoss !== false, uid]);
+    if (typeof body.shareWeightLoss === "boolean") await pool.query("UPDATE users SET share_weight_loss = $1 WHERE id = $2", [body.shareWeightLoss, uid]);
+    if (typeof body.shareProteinGoal === "boolean") await pool.query("UPDATE users SET share_protein_goal = $1 WHERE id = $2", [body.shareProteinGoal, uid]);
     return res.json({ ok: true }), true;
   }
 

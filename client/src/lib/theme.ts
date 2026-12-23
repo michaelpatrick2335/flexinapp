@@ -4,7 +4,7 @@
 // Two themes, keyed off the user's onboarding selection:
 //
 //   • "blue"  → default for male sex selection (dark bg, electric blue accents)
-//   • "pink"  → default for female sex selection (light blush bg, magenta accents)
+//   • "pink"  → default for female sex selection (white bg, magenta accents)
 //
 // If the user picked "Prefer not to answer" during onboarding, sex is stored
 // as "unspecified" and they chose a color theme manually via themeOverride.
@@ -50,21 +50,21 @@ export const BLUE_THEME: Theme = {
   name: "blue",
   bg: "#05070f",
   bgElevated: "#0c1020",
-  bgInput: "#0a0f1f",
+  bgInput: "#121829",
   text: "#ffffff",
-  textMuted: "#8b94a8",
-  textDim: "#5a6378",
+  textMuted: "#a6afc3",
+  textDim: "#7f89a0",
   accent: "#1E5FFF",
   accentSoft: "rgba(30, 95, 255, 0.18)",
   accentText: "#ffffff",
-  accentGlow: "rgba(30, 95, 255, 0.45)",
-  border: "rgba(30, 95, 255, 0.25)",
+  accentGlow: "rgba(30, 95, 255, 0.14)",
+  border: "rgba(150, 172, 225, 0.18)",
   borderStrong: "rgba(30, 95, 255, 0.5)",
   success: "#22c55e",
   warning: "#f59e0b",
   danger: "#ef4444",
-  gradientFrom: "#3a7bff",
-  gradientTo: "#0d3fb8",
+  gradientFrom: "#2f6fff",
+  gradientTo: "#164fe0",
 };
 
 // ── Theme: Pink (default for female) ───────────────────────────────────────
@@ -72,21 +72,21 @@ export const PINK_THEME: Theme = {
   name: "pink",
   bg: "#ffffff",
   bgElevated: "#ffffff",
-  bgInput: "#fff5fa",
+  bgInput: "#fbf7f9",
   text: "#1a0a14",
-  textMuted: "#7a5a6a",
-  textDim: "#a88a98",
+  textMuted: "#5f4a55",
+  textDim: "#806a75",
   accent: "#FF4D8F",
   accentSoft: "rgba(255, 77, 143, 0.15)",
   accentText: "#ffffff",
-  accentGlow: "rgba(255, 77, 143, 0.4)",
-  border: "rgba(255, 77, 143, 0.22)",
+  accentGlow: "rgba(255, 77, 143, 0.12)",
+  border: "rgba(26, 10, 20, 0.13)",
   borderStrong: "rgba(255, 77, 143, 0.5)",
   success: "#10b981",
   warning: "#f59e0b",
   danger: "#dc2626",
-  gradientFrom: "#ff6ba3",
-  gradientTo: "#e63d7a",
+  gradientFrom: "#fb4a8b",
+  gradientTo: "#e63475",
 };
 
 // ── Resolve which theme to use given the user's sex + override ─────────────

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
 import { api, homeKey, localDate, addDays, mondayOf, daysAgoLabel, prettyDate, WORKOUT_TYPES, type HomePayload, type WeekPayload } from "@/lib/v2";
 import { Card, BellIcon, CameraIcon, Sheet } from "@/components/AppNav";
-import flexinLogo from "@/assets/flexin_logo.png";
+import { Logo } from "@/components/Logo";
 
 export interface HomeV2Props {
   onPickWorkout: (key: string, name: string) => void;
@@ -64,24 +64,15 @@ export function HomeV2(p: HomeV2Props) {
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "max(env(safe-area-inset-top), 14px) 14px 120px", color: t.text }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: 4 }}>
-        <img
-          src={flexinLogo}
-          alt="Flexin"
-          style={{
-            height: 34, width: "auto",
-            filter: pink
-              ? `drop-shadow(0 0 8px ${t.accentGlow}) brightness(0) saturate(100%) invert(38%) sepia(91%) saturate(2200%) hue-rotate(316deg) brightness(101%) contrast(101%)`
-              : `drop-shadow(0 0 10px ${t.accentGlow})`,
-          }}
-        />
+        <Logo width={68} />
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <button aria-label="Notifications" data-testid="home-bell" onClick={() => setBellOpen(true)} style={{ position: "relative", background: "transparent", border: "none", cursor: "pointer", padding: 4 }}>
             <BellIcon color={t.text} size={25} />
             {(notif.data?.unreadCount || 0) > 0 && (
-              <span style={{ position: "absolute", top: 2, right: 2, width: 10, height: 10, borderRadius: 5, background: t.accent, boxShadow: `0 0 8px ${t.accentGlow}` }} />
+              <span style={{ position: "absolute", top: 2, right: 2, width: 10, height: 10, borderRadius: 5, background: t.accent }} />
             )}
           </button>
-          <button aria-label="Profile" onClick={p.onOpenProfile} style={{ width: 46, height: 46, borderRadius: 23, padding: 0, overflow: "hidden", cursor: "pointer", border: `2px solid ${t.accent}`, boxShadow: `0 0 14px ${t.accentGlow}`, background: t.bgInput, display: "grid", placeItems: "center" }}>
+          <button aria-label="Profile" onClick={p.onOpenProfile} style={{ width: 46, height: 46, borderRadius: 23, padding: 0, overflow: "hidden", cursor: "pointer", border: `2px solid ${t.accent}`, background: t.bgInput, display: "grid", placeItems: "center" }}>
             {data?.user.profilePic ? (
               <img src={data.user.profilePic} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             ) : (
@@ -129,13 +120,13 @@ export function HomeV2(p: HomeV2Props) {
                 const done = d.workouts.length > 0;
                 const label = done ? (WORKOUT_TYPES.find((w) => w.key === d.workouts[0].category)?.name || data.customWorkouts.find((c) => c.key === d.workouts[0].category)?.name || "Workout") : isToday ? "Today" : "";
                 return (
-                  <button key={d.date} type="button" data-testid={`week-day-${d.date}`} onClick={() => p.onOpenDay?.(d)} style={{ cursor: "pointer", color: "inherit", font: "inherit", borderRadius: 12, padding: "8px 2px", textAlign: "center", minWidth: 0, background: isToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${isToday ? t.accent : t.border}`, boxShadow: isToday ? `0 0 12px ${t.accentGlow}` : "none" }}>
+                  <button key={d.date} type="button" data-testid={`week-day-${d.date}`} onClick={() => p.onOpenDay?.(d)} style={{ cursor: "pointer", color: "inherit", font: "inherit", borderRadius: 12, padding: "8px 2px", textAlign: "center", minWidth: 0, background: isToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${isToday ? t.accent : t.border}` }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: isToday ? t.text : t.textMuted }}>
                       {prettyDate(d.date, { weekday: "short" }).toUpperCase().slice(0, 3)}
                     </div>
                     <div style={{ height: 24, display: "grid", placeItems: "center", margin: "4px 0 2px" }}>
                       {done ? (
-                        <span style={{ width: 20, height: 20, borderRadius: 10, background: t.accent, display: "grid", placeItems: "center", boxShadow: `0 0 8px ${t.accentGlow}` }}>
+                        <span style={{ width: 20, height: 20, borderRadius: 10, background: t.accent, display: "grid", placeItems: "center" }}>
                           <svg width="12" height="12" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke={t.accentText} strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
                         </span>
                       ) : (
@@ -163,7 +154,7 @@ export function HomeV2(p: HomeV2Props) {
                     key={w.key}
                     data-testid={`workout-card-${w.key}`}
                     onClick={() => p.onPickWorkout(w.key, w.name)}
-                    style={{ textAlign: "left", padding: "13px 12px", borderRadius: 14, cursor: "pointer", background: doneToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${doneToday ? t.accent : t.border}`, boxShadow: doneToday ? `0 0 14px ${t.accentGlow}` : "none", color: t.text, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}
+                    style={{ textAlign: "left", padding: "13px 12px", borderRadius: 14, cursor: "pointer", background: doneToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${doneToday ? t.accent : t.border}`, color: t.text, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}
                   >
                     <span style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 17, fontWeight: 800 }}>{w.name}</div>
@@ -215,7 +206,7 @@ function arrowBtn(t: any): React.CSSProperties {
 }
 function CheckDot({ t }: { t: any }) {
   return (
-    <span style={{ width: 24, height: 24, borderRadius: 12, background: t.accent, display: "grid", placeItems: "center", flexShrink: 0, boxShadow: `0 0 10px ${t.accentGlow}` }}>
+    <span style={{ width: 24, height: 24, borderRadius: 12, background: t.accent, display: "grid", placeItems: "center", flexShrink: 0 }}>
       <svg width="13" height="13" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke={t.accentText} strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </span>
   );
@@ -250,12 +241,12 @@ function WeightCard({ data, onUpdate }: { data: HomePayload; onUpdate: () => voi
         {path && (
           <svg width="100%" height={path.H} viewBox={`-4 0 ${path.W + 8} ${path.H}`} preserveAspectRatio="none" style={{ display: "block", overflow: "visible" }}>
             <path d={`${path.line} L${path.W},${path.H} L0,${path.H} Z`} fill={t.accent} opacity={0.12} />
-            <path d={path.line} stroke={t.accent} strokeWidth={2} fill="none" style={{ filter: `drop-shadow(0 0 4px ${t.accentGlow})` }} vectorEffect="non-scaling-stroke" />
+            <path d={path.line} stroke={t.accent} strokeWidth={2} fill="none" vectorEffect="non-scaling-stroke" />
             {path.xy.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={2.4} fill={t.accent} />)}
           </svg>
         )}
       </div>
-      <button data-testid="home-update-weight" onClick={onUpdate} style={{ flex: "0 0 auto", padding: "9px 10px", borderRadius: 12, cursor: "pointer", background: t.accentSoft, color: t.text, border: `1.5px solid ${t.accent}`, fontWeight: 700, fontSize: 13, lineHeight: 1.2, boxShadow: `0 0 12px ${t.accentGlow}`, whiteSpace: "nowrap" }}>
+      <button data-testid="home-update-weight" onClick={onUpdate} style={{ flex: "0 0 auto", padding: "9px 10px", borderRadius: 12, cursor: "pointer", background: t.accentSoft, color: t.text, border: `1.5px solid ${t.accent}`, fontWeight: 700, fontSize: 13, lineHeight: 1.2, whiteSpace: "nowrap" }}>
         Update<br />Weight
       </button>
     </Card>
@@ -276,7 +267,7 @@ function ProteinCard({ data, onScan, onOpen }: { data: HomePayload; onScan: () =
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
           <div style={{ flex: 1, height: 12, borderRadius: 6, background: t.bgInput, overflow: "hidden", border: `1px solid ${t.border}` }}>
-            <div style={{ width: `${pct}%`, height: "100%", borderRadius: 6, background: `linear-gradient(90deg, ${t.gradientFrom}, ${t.gradientTo})`, boxShadow: `0 0 10px ${t.accentGlow}` }} />
+            <div style={{ width: `${pct}%`, height: "100%", borderRadius: 6, background: `linear-gradient(90deg, ${t.gradientFrom}, ${t.gradientTo})` }} />
           </div>
           <span style={{ fontSize: 14, color: t.textMuted, fontWeight: 600 }}>{pct}%</span>
         </div>
@@ -290,7 +281,7 @@ function ProteinCard({ data, onScan, onOpen }: { data: HomePayload; onScan: () =
             </div>
           ))}
         </div>
-        <button data-testid="home-scan-meal" onClick={onScan} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px 12px", borderRadius: 12, cursor: "pointer", background: t.accentSoft, color: t.text, border: `1.5px solid ${t.accent}`, fontWeight: 700, fontSize: 15, boxShadow: `0 0 12px ${t.accentGlow}` }}>
+        <button data-testid="home-scan-meal" onClick={onScan} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px 12px", borderRadius: 12, cursor: "pointer", background: t.accentSoft, color: t.text, border: `1.5px solid ${t.accent}`, fontWeight: 700, fontSize: 15 }}>
           <CameraIcon color={t.text} /> Scan Meal
         </button>
       </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
-import flexinLogo from "@/assets/flexin_logo.png";
+import { Logo } from "@/components/Logo";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Simple signup (no avatars):
@@ -151,7 +151,7 @@ export function CreatingProfile({ error, onRetry, onBack }: { error?: string; on
     <Shell>
       <style>{`@keyframes flxPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.06);opacity:.75}}@keyframes flxSpin{to{transform:rotate(360deg)}}`}</style>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", zIndex: 1, gap: 26 }} data-testid="creating-profile">
-        <img src={flexinLogo} alt="Flexin" style={{ width: "min(52vw, 220px)", height: "auto", animation: error ? "none" : "flxPulse 1.6s ease-in-out infinite", filter: pink ? `drop-shadow(0 0 18px ${t.accentGlow}) brightness(0) saturate(100%) invert(38%) sepia(91%) saturate(2200%) hue-rotate(316deg) brightness(101%) contrast(101%)` : `drop-shadow(0 0 18px ${t.accentGlow})` }} />
+        <Logo width="min(52vw, 220px)" style={{ animation: error ? "none" : "flxPulse 1.6s ease-in-out infinite" }} />
         {error ? (
           <>
             <div style={{ fontSize: 17, fontWeight: 700 }}>{error}</div>

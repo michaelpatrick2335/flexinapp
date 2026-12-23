@@ -14,10 +14,12 @@ interface SquadPayload {
   reminders: { memberId: number; name: string; text: string }[];
   squadWeekTotal?: number;
   shareWeightLoss?: boolean;
+  shareProteinGoal?: boolean;
   blocked?: number[];
 }
 
 const REACTIONS = ["💪", "🔥", "👏"];
+const POST_LABEL: Record<string, string> = { pr: "PR", challenge_started: "Challenge", protein_goal: "Protein" };
 
 function ago(iso: string) {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -40,6 +42,7 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
   const [codeDraft, setCodeDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const [postMenu, setPostMenu] = useState<null | { userId: number; name: string }>(null);
 
   const me = data?.members.find((m) => m.isMe);
@@ -67,8 +70,8 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
     try { await api.post("/api/squad/encourage", { memberId }); toast(`Sent encouragement to ${name.split(" ")[0]}`); refetch(); }
     catch (e: any) { toast(e.message); }
   }
-  async function setSharing(v: boolean) {
-    try { await api.patch("/api/squad/sharing", { shareWeightLoss: v }); refetch(); } catch (e: any) { toast(e.message); }
+  async function setSharing(v: { shareWeightLoss?: boolean; shareProteinGoal?: boolean }) {
+    try { await api.patch("/api/squad/sharing", v); refetch(); } catch (e: any) { toast(e.message); }
   }
   async function blockMember(userId: number, name: string) {
     try { await api.post("/api/squad/block", { userId }); toast(`Blocked ${name.split(" ")[0]}`); } catch (e: any) { toast(e.message); }
@@ -127,6 +130,47 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
         </Card>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, marginTop: 14 }}>
+          {/* Activity feed: newest first, short by default so the rest of the page stays close */}
+          <Card style={{ padding: "14px 14px 6px" }}>
+            <div style={{ fontSize: 17, fontWeight: 800 }}>Activity</div>
+            {!data.activity.length ? (
+              <div style={{ color: t.textMuted, fontSize: 14, lineHeight: 1.5, padding: "8px 0 10px" }}>No activity yet. Workouts, PRs, protein goals and weight loss show up here for your squad.</div>
+            ) : (
+              <div data-testid="squad-activity">
+                {data.activity.slice(0, showAll ? undefined : 3).map((a, i) => (
+                  <div key={a.id} style={{ padding: "12px 0", borderTop: i ? `1px solid ${t.border}` : "none" }}>
+                    <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                      <Avatar t={t} name={a.name} url={data.members.find((m) => m.id === a.userId)?.avatarUrl || null} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 15, lineHeight: 1.35, fontWeight: a.type === "pr" || a.type === "challenge_won" ? 800 : 600 }}>
+                          {POST_LABEL[a.type] && <span style={{ color: t.accent }}>{POST_LABEL[a.type]} · </span>}{a.type === "challenge_won" && <span>🏆 </span>}{a.text}
+                        </div>
+                        <div style={{ fontSize: 12, color: t.textDim, marginTop: 2 }}>{ago(a.createdAt)}</div>
+                      </div>
+                      {me && a.userId !== me.id && (
+                        <button aria-label="More" onClick={() => setPostMenu({ userId: a.userId, name: a.name })} style={{ background: "transparent", border: "none", color: t.textMuted, fontSize: 20, cursor: "pointer", padding: "0 4px", alignSelf: "flex-start" }}>···</button>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, marginTop: 8, paddingLeft: 48 }}>
+                      {REACTIONS.map((icon) => {
+                        const n = a.reactions.filter((r) => r.icon === icon).length;
+                        const mine = !!me && a.reactions.some((r) => r.icon === icon && r.userId === me.id);
+                        return (
+                          <button key={icon} onClick={() => react(a.id, icon)} style={{ padding: "5px 10px", borderRadius: 10, cursor: "pointer", border: `1px solid ${mine ? t.accent : t.border}`, background: mine ? t.accentSoft : "transparent", color: t.text, fontSize: 14 }}>
+                            {icon}{n ? ` ${n}` : ""}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {data.activity.length > 3 && (
+                  <button data-testid="activity-more" onClick={() => setShowAll(!showAll)} style={{ width: "100%", padding: "12px 0", background: "transparent", border: "none", borderTop: `1px solid ${t.border}`, color: t.accent, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>{showAll ? "Show less" : "Show more"}</button>
+                )}
+              </div>
+            )}
+          </Card>
+
           {/* Weekly consistency */}
           <Card>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -175,40 +219,6 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
             </Card>
           )}
 
-          {/* Feed */}
-          <div style={{ fontSize: 17, fontWeight: 800, margin: "6px 2px 0" }}>Activity</div>
-          {!data.activity.length ? (
-            <Card><div style={{ color: t.textMuted, fontSize: 14 }}>No activity yet. Workouts, PRs and weight loss you log show up here for your squad.</div></Card>
-          ) : (
-            data.activity.map((a) => (
-              <Card key={a.id} style={{ padding: 14 }}>
-                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                  <Avatar t={t} name={a.name} url={data.members.find((m) => m.id === a.userId)?.avatarUrl || null} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15, fontWeight: a.type === "pr" || a.type === "challenge_won" ? 800 : 600 }}>
-                      {a.type === "pr" && <span style={{ color: t.accent }}>PR · </span>}{a.type === "challenge_won" && <span>🏆 </span>}{a.type === "challenge_started" && <span style={{ color: t.accent }}>Challenge · </span>}{a.text}
-                    </div>
-                    <div style={{ fontSize: 12, color: t.textDim, marginTop: 2 }}>{ago(a.createdAt)}</div>
-                  </div>
-                  {me && a.userId !== me.id && (
-                    <button aria-label="More" onClick={() => setPostMenu({ userId: a.userId, name: a.name })} style={{ background: "transparent", border: "none", color: t.textMuted, fontSize: 20, cursor: "pointer", padding: "0 4px", alignSelf: "flex-start" }}>···</button>
-                  )}
-                </div>
-                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                  {REACTIONS.map((icon) => {
-                    const n = a.reactions.filter((r) => r.icon === icon).length;
-                    const mine = !!me && a.reactions.some((r) => r.icon === icon && r.userId === me.id);
-                    return (
-                      <button key={icon} onClick={() => react(a.id, icon)} style={{ padding: "5px 10px", borderRadius: 14, cursor: "pointer", border: `1px solid ${mine ? t.accent : t.border}`, background: mine ? t.accentSoft : t.bgInput, color: t.text, fontSize: 14 }}>
-                        {icon}{n ? ` ${n}` : ""}
-                      </button>
-                    );
-                  })}
-                </div>
-              </Card>
-            ))
-          )}
-
           {/* Sharing + blocked */}
           <Card style={{ padding: 14 }}>
             <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
@@ -216,7 +226,14 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
                 <div style={{ fontWeight: 700, fontSize: 15 }}>Share weight loss with my squads</div>
                 <div style={{ fontSize: 12, color: t.textMuted, marginTop: 2 }}>Posts how many lbs you're down. Your actual weight is never shared.</div>
               </span>
-              <input type="checkbox" data-testid="share-weight-toggle" checked={data.shareWeightLoss !== false} onChange={(e) => setSharing(e.target.checked)} style={{ width: 22, height: 22, accentColor: t.accent as any }} />
+              <input type="checkbox" data-testid="share-weight-toggle" checked={data.shareWeightLoss !== false} onChange={(e) => setSharing({ shareWeightLoss: e.target.checked })} style={{ width: 22, height: 22, accentColor: t.accent as any }} />
+            </label>
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer", marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.border}` }}>
+              <span>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>Share when I hit my protein goal</div>
+                <div style={{ fontSize: 12, color: t.textMuted, marginTop: 2 }}>One post a day. Your meals and numbers are never shared.</div>
+              </span>
+              <input type="checkbox" data-testid="share-protein-toggle" checked={data.shareProteinGoal !== false} onChange={(e) => setSharing({ shareProteinGoal: e.target.checked })} style={{ width: 22, height: 22, flexShrink: 0, accentColor: t.accent as any }} />
             </label>
             {!!data.blocked?.length && (
               <div style={{ marginTop: 12, borderTop: `1px solid ${t.border}`, paddingTop: 10 }}>

@@ -108,7 +108,6 @@ function Toggle({ t, value, onChange }: { t: any; value: boolean; onChange: (v: 
         position: "relative",
         cursor: "pointer",
         transition: "background 0.18s ease, border-color 0.18s ease",
-        boxShadow: value ? `0 0 12px ${t.accentGlow}` : "none",
         flexShrink: 0,
       }}
     >

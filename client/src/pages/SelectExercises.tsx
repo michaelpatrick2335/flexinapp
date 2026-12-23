@@ -450,7 +450,6 @@ export function SelectExercises({ category, onBack, onCompleted }: SelectExercis
             display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
             cursor: selected.size > 0 ? "pointer" : "not-allowed",
             opacity: selected.size > 0 && !completeMutation.isPending ? 1 : 0.5,
-            boxShadow: `0 12px 32px ${t.accentGlow}`,
           }}
         >
           <BoltIcon color={t.accentText} />
@@ -518,7 +517,6 @@ function Checkbox({ checked, t }: { checked: boolean; t: any }) {
       background: checked ? t.accent : "transparent",
       border: `1.8px solid ${checked ? t.accent : t.border}`,
       display: "grid", placeItems: "center",
-      boxShadow: checked ? `0 0 10px ${t.accentGlow}` : "none",
       transition: "all 120ms ease",
       flexShrink: 0,
     }}>

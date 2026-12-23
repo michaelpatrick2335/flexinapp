@@ -29,7 +29,7 @@ export function AppNav({ active, onTab, onAction }: { active: Tab; onTab: (t: Ta
         <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(4px)" }}>
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: t.bgElevated, borderTop: `1px solid ${t.borderStrong}`, borderRadius: "22px 22px 0 0", padding: "18px 18px max(env(safe-area-inset-bottom), 18px)", maxWidth: 480, margin: "0 auto" }}
+            style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: t.bgElevated, borderTop: `1px solid ${t.borderStrong}`, borderRadius: "18px 18px 0 0", padding: "18px 18px max(env(safe-area-inset-bottom), 18px)", maxWidth: 480, margin: "0 auto" }}
           >
             <div style={{ width: 40, height: 4, borderRadius: 2, background: t.border, margin: "0 auto 14px" }} />
             {([
@@ -65,7 +65,7 @@ export function AppNav({ active, onTab, onAction }: { active: Tab; onTab: (t: Ta
             aria-label="Quick add"
             data-testid="nav-plus"
             onClick={() => setOpen(true)}
-            style={{ width: 58, height: 58, borderRadius: 29, border: "none", marginTop: -22, cursor: "pointer", background: `linear-gradient(135deg, ${t.gradientFrom}, ${t.gradientTo})`, boxShadow: `0 8px 28px ${t.accentGlow}`, display: "grid", placeItems: "center" }}
+            style={{ width: 58, height: 58, borderRadius: 29, border: "none", marginTop: -22, cursor: "pointer", background: `linear-gradient(135deg, ${t.gradientFrom}, ${t.gradientTo})`, boxShadow: "0 2px 6px rgba(0,0,0,0.22)", display: "grid", placeItems: "center" }}
           >
             <svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke={t.accentText} strokeWidth="2.4" strokeLinecap="round" /></svg>
           </button>
@@ -134,9 +134,9 @@ export function Card({ children, style, glow }: { children: React.ReactNode; sty
       style={{
         background: t.bgElevated,
         border: `1px solid ${glow ? t.accent + "66" : t.border}`,
-        borderRadius: 18,
+        borderRadius: 14,
         padding: 16,
-        boxShadow: glow ? `0 0 22px ${t.accentGlow}` : t.name === "pink" ? "0 4px 18px rgba(255,77,143,0.08)" : `0 0 18px ${t.accent}14`,
+        boxShadow: t.name === "pink" ? "0 1px 2px rgba(26,10,20,0.05)" : "none",
         ...style,
       }}
     >
@@ -153,7 +153,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 70, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ width: "100%", maxWidth: 480, maxHeight: "88vh", overflowY: "auto", background: t.bgElevated, color: t.text, borderTop: `1px solid ${t.borderStrong}`, borderRadius: "22px 22px 0 0", padding: "16px 18px max(env(safe-area-inset-bottom), 20px)" }}
+        style={{ width: "100%", maxWidth: 480, maxHeight: "88vh", overflowY: "auto", background: t.bgElevated, color: t.text, borderTop: `1px solid ${t.borderStrong}`, borderRadius: "18px 18px 0 0", padding: "16px 18px max(env(safe-area-inset-bottom), 20px)" }}
       >
         <div style={{ width: 40, height: 4, borderRadius: 2, background: t.border, margin: "0 auto 12px" }} />
         {title && (
@@ -175,7 +175,7 @@ export function PrimaryButton({ children, onClick, disabled, style, testId }: { 
       data-testid={testId}
       onClick={onClick}
       disabled={disabled}
-      style={{ width: "100%", padding: "14px 16px", borderRadius: 14, border: "none", cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.55 : 1, background: `linear-gradient(135deg, ${t.gradientFrom}, ${t.gradientTo})`, color: t.accentText, fontWeight: 800, fontSize: 16, boxShadow: `0 6px 22px ${t.accentGlow}`, ...style }}
+      style={{ width: "100%", padding: "14px 16px", borderRadius: 14, border: "none", cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.55 : 1, background: `linear-gradient(135deg, ${t.gradientFrom}, ${t.gradientTo})`, color: t.accentText, fontWeight: 800, fontSize: 16, boxShadow: "0 1px 2px rgba(0,0,0,0.18)", ...style }}
     >
       {children}
     </button>

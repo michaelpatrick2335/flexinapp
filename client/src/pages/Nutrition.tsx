@@ -4,6 +4,7 @@ import { useTheme } from "@/lib/ThemeProvider";
 import { api, localDate, addDays, prettyDate, compressImage, type Meal, type MealItem } from "@/lib/v2";
 import { Card, CameraIcon, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
 import { queryClient } from "@/lib/queryClient";
+import { FOODS, POPULAR_FOODS, portionLabel, searchFoods, type Food } from "@/lib/foods";
 
 interface MealsPayload { date: string; meals: Meal[]; totals: { protein: number; carbs: number; fat: number; calories: number }; proteinGoal: number }
 
@@ -48,7 +49,7 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
           <div style={{ flex: 1, height: 14, borderRadius: 7, background: t.bgInput, overflow: "hidden", border: `1px solid ${t.border}` }}>
-            <div style={{ width: `${pct}%`, height: "100%", background: `linear-gradient(90deg, ${t.gradientFrom}, ${t.gradientTo})`, boxShadow: `0 0 10px ${t.accentGlow}` }} />
+            <div style={{ width: `${pct}%`, height: "100%", background: `linear-gradient(90deg, ${t.gradientFrom}, ${t.gradientTo})` }} />
           </div>
           <span style={{ fontWeight: 700, color: t.textMuted }}>{pct}%</span>
         </div>
@@ -108,11 +109,24 @@ function navBtn(t: any): React.CSSProperties {
 
 export interface Draft { name: string; items: MealItem[]; source: "ai" | "manual"; notFood?: boolean }
 
+function ScanningOverlay() {
+  const t = useTheme();
+  return (
+    <div role="status" data-testid="scan-overlay" style={{ position: "fixed", inset: 0, zIndex: 80, background: t.bg, color: t.text, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16 }}>
+      <style>{"@keyframes flxSpin{to{transform:rotate(360deg)}}"}</style>
+      <span style={{ width: 34, height: 34, borderRadius: 17, border: `3px solid ${t.border}`, borderTopColor: t.accent, animation: "flxSpin 0.8s linear infinite" }} />
+      <span style={{ fontSize: 17, fontWeight: 700 }}>Scanning…</span>
+    </div>
+  );
+}
+
 /** Hidden file input + scan call. Returns an `open()` trigger and the input element to render. */
 export function useMealScanner(onResult: (d: Draft) => void, toast: (m: string) => void) {
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const input = (
+    <>
+    {busy && <ScanningOverlay />}
     <input
       ref={ref}
       type="file"
@@ -141,14 +155,33 @@ export function useMealScanner(onResult: (d: Draft) => void, toast: (m: string) 
         }
       }}
     />
+    </>
   );
   return { input, busy, open: () => ref.current?.click() };
+}
+
+/** A meal item; `food` is set when it came from the lookup, so it can be stepped by portion. */
+type EditItem = MealItem & { food?: Food; qty?: number };
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+function itemFor(food: Food, qty: number): EditItem {
+  return { name: food.name, portion: portionLabel(food, qty), protein: r1(food.protein * qty), carbs: r1(food.carbs * qty), fat: r1(food.fat * qty), calories: Math.round(food.calories * qty), food, qty };
+}
+
+/** Reopening a saved meal: give looked-up foods their −/+ portion buttons back. */
+function rehydrate(i: MealItem): EditItem {
+  const food = FOODS.find((f) => f.name === i.name);
+  if (food) for (let q = food.step; q <= 99; q += food.step) {
+    if (portionLabel(food, q) === i.portion) return itemFor(food, q);
+  }
+  return { ...i };
 }
 
 export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: boolean; date: string; meal?: Meal; draft?: Draft; onClose: () => void; toast: (m: string) => void }) {
   const t = useTheme();
   const [name, setName] = useState("");
-  const [items, setItems] = useState<MealItem[]>([]);
+  const [items, setItems] = useState<EditItem[]>([]);
+  const [byHand, setByHand] = useState(false);
   const [simple, setSimple] = useState({ protein: "", carbs: "", fat: "", calories: "" });
   const [saving, setSaving] = useState(false);
   const source = meal?.source === "ai" || draft?.source === "ai" ? "ai" : "manual";
@@ -157,23 +190,42 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
     if (!open) return;
     const src = meal || draft;
     setName(src?.name || "");
-    setItems((src?.items || []).map((i) => ({ ...i })));
+    setItems((src?.items || []).map(rehydrate));
     setSimple(meal && !meal.items.length ? { protein: String(meal.protein), carbs: String(meal.carbs), fat: String(meal.fat), calories: String(meal.calories) } : { protein: "", carbs: "", fat: "", calories: "" });
+    setByHand(!!meal && !meal.items.length);
   }, [open, meal, draft]);
 
   const itemMode = items.length > 0;
   const sum = (k: keyof MealItem) => items.reduce((s, i) => s + (Number(i[k]) || 0), 0);
 
+  function addFood(food: Food) {
+    if (items.length >= 20) { toast("That's the most foods one meal can hold"); return; }
+    const at = items.findIndex((i) => i.food?.name === food.name);
+    if (at >= 0) { setQty(at, (items[at].qty || 0) + food.qty); return; }
+    const next = [...items];
+    // Keep numbers already typed by hand instead of dropping them.
+    if (!items.length && (Number(simple.protein) || Number(simple.carbs) || Number(simple.fat) || Number(simple.calories))) {
+      const [p, c, f] = [Number(simple.protein) || 0, Number(simple.carbs) || 0, Number(simple.fat) || 0];
+      next.push({ name: name.trim() || "Other food", portion: "", protein: p, carbs: c, fat: f, calories: simple.calories === "" ? Math.round(p * 4 + c * 4 + f * 9) : Number(simple.calories) || 0 });
+    }
+    setItems([...next, itemFor(food, food.qty)]);
+  }
+  function setQty(at: number, qty: number) {
+    setItems((all) => all.map((x, j) => (j === at && x.food ? itemFor(x.food, Math.min(99, Math.max(x.food.step, qty))) : x)));
+  }
+
   async function save() {
+    if (!itemMode && !Object.values(simple).some((v) => Number(v) > 0)) { toast("Add a food or enter your protein first"); return; }
     setSaving(true);
     try {
-      const body: any = { localDate: date, name: name.trim() || "Meal", source };
-      if (itemMode) body.items = items.map((i) => ({ ...i, protein: Number(i.protein) || 0, carbs: Number(i.carbs) || 0, fat: Number(i.fat) || 0, calories: Number(i.calories) || 0 }));
+      const auto = items.map((i) => i.name.split(",")[0].trim()).filter(Boolean);
+      const autoName = auto.length > 3 ? `${auto.slice(0, 3).join(", ")} +${auto.length - 3}` : auto.join(", ");
+      const body: any = { localDate: date, clientToday: localDate(), name: name.trim() || autoName || "Meal", source };
+      if (itemMode) body.items = items.map((i) => ({ name: i.name, portion: i.portion, protein: Number(i.protein) || 0, carbs: Number(i.carbs) || 0, fat: Number(i.fat) || 0, calories: Number(i.calories) || 0 }));
       else Object.assign(body, { protein: Number(simple.protein) || 0, carbs: Number(simple.carbs) || 0, fat: Number(simple.fat) || 0, calories: simple.calories === "" ? "" : Number(simple.calories) || 0 });
-      if (meal) await api.patch(`/api/meals?id=${meal.id}`, body);
-      else await api.post("/api/meals", body);
+      const saved = meal ? await api.patch<{ goalHit?: boolean }>(`/api/meals?id=${meal.id}`, body) : await api.post<{ goalHit?: boolean }>("/api/meals", body);
       queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("v2-") });
-      toast(meal ? "Meal updated" : "Meal saved");
+      toast(saved?.goalHit ? "Protein goal hit. Nice work." : meal ? "Meal updated" : "Meal saved");
       onClose();
     } catch (e: any) {
       toast(e?.message || "Couldn't save meal");
@@ -197,12 +249,21 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
           These are AI estimates. Check the portions and numbers, then save.
         </div>
       )}
-      <label style={lbl(t)}>Meal name</label>
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Chicken and rice" maxLength={80} style={inputStyle(t)} data-testid="meal-name" />
+      <FoodSearch onAdd={addFood} />
 
       {itemMode ? (
         <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
-          {items.map((it, i) => (
+          {items.map((it, i) => it.food ? (
+            <div key={i} data-testid="food-row" style={{ border: `1px solid ${t.border}`, borderRadius: 12, padding: "10px 6px 10px 12px", display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25 }}>{it.name}</div>
+                <div style={{ fontSize: 13, color: t.textMuted, marginTop: 2 }}>{it.portion} · <span style={{ color: t.accent, fontWeight: 700 }}>{gm(it.protein)}g protein</span></div>
+              </div>
+              <button aria-label={`Less ${it.name}`} disabled={(it.qty || 0) <= it.food.step} onClick={() => setQty(i, (it.qty || 0) - it.food!.step)} style={{ ...stepBtn(t), opacity: (it.qty || 0) <= it.food.step ? 0.35 : 1 }}>−</button>
+              <button aria-label={`More ${it.name}`} onClick={() => setQty(i, (it.qty || 0) + it.food!.step)} style={stepBtn(t)}>+</button>
+              <button onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label={`Remove ${it.name}`} style={{ background: "transparent", border: "none", color: t.textDim, fontSize: 20, cursor: "pointer", padding: "6px 8px" }}>×</button>
+            </div>
+          ) : (
             <div key={i} style={{ border: `1px solid ${t.border}`, borderRadius: 12, padding: 10 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input value={it.name} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} style={{ ...inputStyle(t), padding: "9px 10px", fontWeight: 700 }} />
@@ -219,11 +280,13 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
               </div>
             </div>
           ))}
-          <button onClick={() => setItems([...items, { name: "Food", portion: "", protein: 0, carbs: 0, fat: 0, calories: 0 }])} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, cursor: "pointer", textAlign: "left", padding: 0 }}>+ Add item</button>
+          <button onClick={() => setItems([...items, { name: "Food", portion: "", protein: 0, carbs: 0, fat: 0, calories: 0 }])} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, cursor: "pointer", textAlign: "left", padding: 0 }}>+ Add a food by hand</button>
           <div style={{ fontSize: 14, fontWeight: 700, color: t.text }}>
             Total: <span style={{ color: t.accent }}>{Math.round(sum("protein"))}g protein</span> · {Math.round(sum("carbs"))}g carbs · {Math.round(sum("fat"))}g fat · {Math.round(sum("calories"))} cal
           </div>
         </div>
+      ) : !byHand ? (
+        <button data-testid="meal-by-hand" onClick={() => setByHand(true)} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, fontSize: 15, cursor: "pointer", padding: "14px 2px 4px" }}>Enter numbers myself</button>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 14 }}>
           {(["protein", "carbs", "fat", "calories"] as const).map((k) => (
@@ -234,9 +297,50 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
           ))}
         </div>
       )}
+      {(itemMode || byHand) && (
+        <div style={{ marginTop: 14 }}>
+          <label style={lbl(t)}>Meal name (optional)</label>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={itemMode ? "Named from your foods" : "e.g. Chicken and rice"} maxLength={80} style={inputStyle(t)} data-testid="meal-name" />
+        </div>
+      )}
       <PrimaryButton testId="meal-save" onClick={save} disabled={saving} style={{ marginTop: 18 }}>{saving ? "Saving…" : "Confirm & save"}</PrimaryButton>
       {meal && <button onClick={remove} style={{ width: "100%", marginTop: 10, padding: 12, background: "transparent", border: "none", color: "#ff5a6a", fontWeight: 700, cursor: "pointer" }}>Delete meal</button>}
     </Sheet>
+  );
+}
+
+const gm = (n: any) => { const v = Number(n) || 0; return v < 10 ? r1(v) : Math.round(v); };
+function stepBtn(t: any): React.CSSProperties {
+  return { width: 36, height: 36, flexShrink: 0, borderRadius: 10, border: `1px solid ${t.borderStrong}`, background: t.bgInput, color: t.text, fontSize: 20, fontWeight: 600, lineHeight: 1, cursor: "pointer" };
+}
+
+function FoodSearch({ onAdd }: { onAdd: (f: Food) => void }) {
+  const t = useTheme();
+  const [q, setQ] = useState("");
+  const typed = q.trim().length > 0;
+  const results = typed ? searchFoods(q) : POPULAR_FOODS;
+  return (
+    <div>
+      <label style={lbl(t)} htmlFor="food-search">Look up protein</label>
+      <input id="food-search" data-testid="food-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search egg, chicken breast…" autoComplete="off" autoCorrect="off" style={inputStyle(t)} />
+      {typed && !results.length ? (
+        <div style={{ fontSize: 14, color: t.textMuted, padding: "12px 2px 0", lineHeight: 1.45 }}>No match for "{q.trim()}". Try a simpler word, or enter the numbers from the label.</div>
+      ) : (
+        <div data-testid="food-results" style={{ marginTop: 8, maxHeight: 236, overflowY: "auto", WebkitOverflowScrolling: "touch", border: `1px solid ${t.border}`, borderRadius: 12 }}>
+          {results.map((f, i) => (
+            <button key={f.name} onClick={() => { onAdd(f); setQ(""); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "transparent", border: "none", borderTop: i ? `1px solid ${t.border}` : "none", color: t.text, textAlign: "left", cursor: "pointer" }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>{f.name}</span>
+                <span style={{ display: "block", fontSize: 12, color: t.textMuted, marginTop: 1 }}>{portionLabel(f, f.qty)}</span>
+              </span>
+              <span style={{ fontSize: 15, fontWeight: 800, whiteSpace: "nowrap" }}>{gm(f.protein * f.qty)}g</span>
+              <span aria-hidden style={{ color: t.accent, fontSize: 22, fontWeight: 600, lineHeight: 1 }}>+</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div style={{ fontSize: 12, color: t.textDim, margin: "6px 2px 0" }}>Averages from USDA FoodData Central. Meats are cooked weight.</div>
+    </div>
   );
 }
 

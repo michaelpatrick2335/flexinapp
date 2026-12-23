@@ -495,12 +495,6 @@ function AuthenticatedShell() {
         />
       )}
 
-      {scanner.busy && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,0.6)", display: "grid", placeItems: "center", color: "#fff", fontWeight: 700 }}>
-          <div style={{ textAlign: "center" }}><FlexinLoader /><div style={{ marginTop: 8 }}>Analyzing your meal…</div></div>
-        </div>
-      )}
-
       {/* Workout type picker (from the + button) */}
       <Sheet open={typePicker} onClose={() => setTypePicker(false)} title="What are you training?">
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -581,7 +575,7 @@ function AuthenticatedShell() {
 
       {toastMsg && (
         <div style={{ position: "fixed", left: 16, right: 16, bottom: 100, zIndex: 90, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
-          <div style={{ maxWidth: 440, background: t.bgElevated, color: t.text, border: `1px solid ${t.accent}`, boxShadow: `0 0 18px ${t.accentGlow}`, borderRadius: 14, padding: "12px 16px", fontWeight: 700, fontSize: 14, textAlign: "center" }} data-testid="toast">
+          <div style={{ maxWidth: 440, background: t.bgElevated, color: t.text, border: `1px solid ${t.accent}`, boxShadow: "0 4px 14px rgba(0,0,0,0.22)", borderRadius: 14, padding: "12px 16px", fontWeight: 700, fontSize: 14, textAlign: "center" }} data-testid="toast">
             {toastMsg}
           </div>
         </div>
