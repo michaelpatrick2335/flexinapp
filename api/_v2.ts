@@ -124,6 +124,8 @@ export async function ensureV2Tables(pool: Pool) {
       deleted_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    -- Set when a message replies to a feed post. The reply survives if the post goes away.
+    ALTER TABLE squad_messages ADD COLUMN IF NOT EXISTS reply_to_activity_id INTEGER REFERENCES group_activity(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS idx_squad_messages_group_time ON squad_messages (group_id, created_at DESC);
 
     -- Safety tools required by App Store guideline 1.2 (user-generated content).
@@ -1085,8 +1087,11 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     if (!(await isMember(pool, gid, uid))) return res.status(403).json({ error: "You're not in this squad" }), true;
     if (method === "GET") {
       const r = await pool.query(
-        `SELECT m.id, m.user_id, m.body, m.icon, m.created_at, u.name, u.profile_pic
+        `SELECT m.id, m.user_id, m.body, m.icon, m.created_at, u.name, u.profile_pic,
+                a.id AS a_id, a.activity_type AS a_type, a.payload AS a_payload, a.created_at AS a_created, au.name AS a_name
            FROM squad_messages m JOIN users u ON u.id = m.user_id
+           LEFT JOIN group_activity a ON a.id = m.reply_to_activity_id AND a.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $2)
+           LEFT JOIN users au ON au.id = a.user_id
           WHERE m.group_id = $1 AND m.deleted_at IS NULL AND m.hidden = FALSE
             AND m.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $2)
             AND m.id NOT IN (SELECT message_id FROM content_reports WHERE reporter_id = $2 AND message_id IS NOT NULL)
@@ -1098,6 +1103,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
           id: m.id, userId: m.user_id, name: m.name || "Member", body: m.body, icon: m.icon,
           avatarUrl: m.profile_pic && String(m.profile_pic).length < 400_000 ? m.profile_pic : null,
           createdAt: m.created_at, isMe: m.user_id === uid,
+          replyTo: m.a_id ? activityText(m.a_type, m.a_payload, m.a_name, m.a_created) || null : null,
         })),
       }), true;
     }
@@ -1107,7 +1113,10 @@ export async function handleV2(c: Ctx): Promise<boolean> {
       if (!text && !icon) return res.status(400).json({ error: "Type a message or pick an icon" }), true;
       const recent = await pool.query("SELECT COUNT(*)::int n FROM squad_messages WHERE user_id = $1 AND created_at > NOW() - INTERVAL '1 minute'", [uid]);
       if (recent.rows[0].n >= 20) return res.status(429).json({ error: "Slow down a little. Try again in a minute." }), true;
-      const r = await pool.query("INSERT INTO squad_messages (group_id, user_id, body, icon) VALUES ($1,$2,$3,$4) RETURNING id", [gid, uid, text, icon]);
+      // Replies can only point at a post in this same squad.
+      const replyId = Number(body.replyToActivityId) || null;
+      const target = replyId ? (await pool.query("SELECT id FROM group_activity WHERE id = $1 AND group_id = $2", [replyId, gid])).rows[0]?.id ?? null : null;
+      const r = await pool.query("INSERT INTO squad_messages (group_id, user_id, body, icon, reply_to_activity_id) VALUES ($1,$2,$3,$4,$5) RETURNING id", [gid, uid, text, icon, target]);
       return res.json({ ok: true, id: r.rows[0].id }), true;
     }
     if (method === "DELETE") {

@@ -3,30 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
 import { api, localDate } from "@/lib/v2";
 import { Card, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
-import { SquadChat } from "@/components/SquadChat";
+import { SquadFeed, type Post } from "@/components/SquadFeed";
 import { SquadChallenge } from "@/components/SquadChallenge";
 
 interface SquadPayload {
   groups: { id: number; name: string; joinCode: string; memberCount: number }[];
   active: { id: number; name: string; joinCode: string; memberCount: number } | null;
   members: { id: number; name: string; avatarUrl: string | null; weekCount: number; lastWorkoutDate: string | null; daysSinceWorkout: number | null; restToday: boolean; isMe: boolean }[];
-  activity: { id: number; userId: number; name: string; type: string; text: string; createdAt: string; reactions: { icon: string; userId: number }[] }[];
+  activity: Post[];
   reminders: { memberId: number; name: string; text: string }[];
   squadWeekTotal?: number;
   shareWeightLoss?: boolean;
   shareProteinGoal?: boolean;
   blocked?: number[];
-}
-
-const REACTIONS = ["💪", "🔥", "👏"];
-const POST_LABEL: Record<string, string> = { pr: "PR", challenge_started: "Challenge", protein_goal: "Protein" };
-
-function ago(iso: string) {
-  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  if (m < 60) return m <= 1 ? "just now" : `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.round(h / 24)}d ago`;
 }
 
 export function SquadV2({ toast }: { toast: (m: string) => void }) {
@@ -35,14 +24,13 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
   const { data, isLoading, refetch } = useQuery<SquadPayload>({
     queryKey: ["v2-squad", today],
     queryFn: () => api.get(`/api/squad?date=${today}`),
-    refetchInterval: 60_000,
+    refetchInterval: 20_000,
   });
   const [sheet, setSheet] = useState<null | "create" | "join" | "invite">(null);
   const [nameDraft, setNameDraft] = useState("");
   const [codeDraft, setCodeDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [showAll, setShowAll] = useState(false);
   const [postMenu, setPostMenu] = useState<null | { userId: number; name: string }>(null);
 
   const me = data?.members.find((m) => m.isMe);
@@ -130,46 +118,18 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
         </Card>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, marginTop: 14 }}>
-          {/* Activity feed: newest first, short by default so the rest of the page stays close */}
-          <Card style={{ padding: "14px 14px 6px" }}>
-            <div style={{ fontSize: 17, fontWeight: 800 }}>Activity</div>
-            {!data.activity.length ? (
-              <div style={{ color: t.textMuted, fontSize: 14, lineHeight: 1.5, padding: "8px 0 10px" }}>No activity yet. Workouts, PRs, protein goals and weight loss show up here for your squad.</div>
-            ) : (
-              <div data-testid="squad-activity">
-                {data.activity.slice(0, showAll ? undefined : 3).map((a, i) => (
-                  <div key={a.id} style={{ padding: "12px 0", borderTop: i ? `1px solid ${t.border}` : "none" }}>
-                    <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                      <Avatar t={t} name={a.name} url={data.members.find((m) => m.id === a.userId)?.avatarUrl || null} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 15, lineHeight: 1.35, fontWeight: a.type === "pr" || a.type === "challenge_won" ? 800 : 600 }}>
-                          {POST_LABEL[a.type] && <span style={{ color: t.accent }}>{POST_LABEL[a.type]} · </span>}{a.type === "challenge_won" && <span>🏆 </span>}{a.text}
-                        </div>
-                        <div style={{ fontSize: 12, color: t.textDim, marginTop: 2 }}>{ago(a.createdAt)}</div>
-                      </div>
-                      {me && a.userId !== me.id && (
-                        <button aria-label="More" onClick={() => setPostMenu({ userId: a.userId, name: a.name })} style={{ background: "transparent", border: "none", color: t.textMuted, fontSize: 20, cursor: "pointer", padding: "0 4px", alignSelf: "flex-start" }}>···</button>
-                      )}
-                    </div>
-                    <div style={{ display: "flex", gap: 6, marginTop: 8, paddingLeft: 48 }}>
-                      {REACTIONS.map((icon) => {
-                        const n = a.reactions.filter((r) => r.icon === icon).length;
-                        const mine = !!me && a.reactions.some((r) => r.icon === icon && r.userId === me.id);
-                        return (
-                          <button key={icon} onClick={() => react(a.id, icon)} style={{ padding: "5px 10px", borderRadius: 10, cursor: "pointer", border: `1px solid ${mine ? t.accent : t.border}`, background: mine ? t.accentSoft : "transparent", color: t.text, fontSize: 14 }}>
-                            {icon}{n ? ` ${n}` : ""}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-                {data.activity.length > 3 && (
-                  <button data-testid="activity-more" onClick={() => setShowAll(!showAll)} style={{ width: "100%", padding: "12px 0", background: "transparent", border: "none", borderTop: `1px solid ${t.border}`, color: t.accent, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>{showAll ? "Show less" : "Show more"}</button>
-                )}
-              </div>
-            )}
-          </Card>
+          {/* One feed: posts and chat together */}
+          <SquadFeed
+            key={`f${data.active.id}`}
+            groupId={data.active.id}
+            myId={me?.id}
+            posts={data.activity}
+            avatars={Object.fromEntries(data.members.map((m) => [m.id, m.avatarUrl]))}
+            toast={toast}
+            onReact={react}
+            onPostMenu={(p) => setPostMenu({ userId: p.userId, name: p.name })}
+            onBlocked={() => refetch()}
+          />
 
           {/* Weekly consistency */}
           <Card>
@@ -201,10 +161,6 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
           {/* PR challenge */}
           <div style={{ fontSize: 17, fontWeight: 800, margin: "6px 2px 0" }}>PR Challenge</div>
           <SquadChallenge key={`c${data.active.id}`} groupId={data.active.id} myId={me?.id} toast={toast} />
-
-          {/* Chat */}
-          <div style={{ fontSize: 17, fontWeight: 800, margin: "6px 2px 0" }}>Squad Chat</div>
-          <SquadChat key={`m${data.active.id}`} groupId={data.active.id} toast={toast} onBlocked={() => refetch()} />
 
           {/* Accountability reminders */}
           {data.reminders.length > 0 && (
