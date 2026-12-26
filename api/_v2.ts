@@ -167,6 +167,16 @@ export async function ensureV2Tables(pool: Pool) {
       option TEXT NOT NULL,
       PRIMARY KEY (challenge_id, user_id)
     );
+
+    -- Workouts set ahead of time. Private to the user: never posted to squads.
+    CREATE TABLE IF NOT EXISTS planned_workouts (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      local_date TEXT NOT NULL,
+      category TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (user_id, local_date, category)
+    );
   `);
   v2Ready = true;
 }
@@ -235,20 +245,35 @@ async function userId(c: Ctx): Promise<number | null> {
   return row.id as number;
 }
 
-async function weekPayload(pool: Pool, uid: number, weekStart: string) {
-  const end = addDays(weekStart, 6);
-  const r = await pool.query(
+// Done workouts plus open plans in a date range. A plan drops out once that
+// workout is logged for its day, or once the day has passed.
+async function calendarPayload(pool: Pool, uid: number, from: string, to: string, today: string) {
+  const w = await pool.query(
     `SELECT id, category, mode, ${WORKOUT_DATE_SQL} AS d
        FROM workouts WHERE user_id = $1 AND ${WORKOUT_DATE_SQL} BETWEEN $2 AND $3
       ORDER BY completed_at ASC`,
-    [uid, weekStart, end],
+    [uid, from, to],
   );
+  const workouts = w.rows.map((r: any) => ({ id: r.id, category: normalizeCategory(r.category), mode: r.mode, date: r.d }));
+  const p = await pool.query(
+    `SELECT id, category, local_date FROM planned_workouts
+      WHERE user_id = $1 AND local_date BETWEEN $2 AND $3 AND local_date >= $4 ORDER BY local_date, id`,
+    [uid, from, to, today],
+  );
+  const planned = p.rows
+    .map((r: any) => ({ id: r.id, category: r.category, date: r.local_date }))
+    .filter((r: any) => !workouts.some((x: any) => x.date === r.date && x.category === r.category));
+  return { workouts, planned };
+}
+
+async function weekPayload(pool: Pool, uid: number, weekStart: string, today: string) {
+  const end = addDays(weekStart, 6);
+  const { workouts, planned } = await calendarPayload(pool, uid, weekStart, end, today);
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = addDays(weekStart, i);
-    const ws = r.rows.filter((w: any) => w.d === date);
-    return { date, workouts: ws.map((w: any) => ({ id: w.id, category: normalizeCategory(w.category), mode: w.mode })) };
+    return { date, workouts: workouts.filter((w: any) => w.date === date), planned: planned.filter((w: any) => w.date === date) };
   });
-  return { weekStart, weekEnd: end, days, count: r.rows.length, daysTrained: days.filter((d) => d.workouts.length).length };
+  return { weekStart, weekEnd: end, days, count: workouts.length, daysTrained: days.filter((d) => d.workouts.length).length };
 }
 
 async function nutritionTotals(pool: Pool, uid: number, date: string) {
@@ -678,7 +703,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
   const today = cleanDate(q.date) || cleanDate(body.localDate) || new Date().toISOString().slice(0, 10);
 
   const routes = [
-    "/home", "/week", "/weight", "/checkin/skip", "/workouts", "/exercise-history", "/prs",
+    "/home", "/week", "/calendar", "/plans", "/weight", "/checkin/skip", "/workouts", "/exercise-history", "/prs",
     "/meals", "/meal-scan", "/nutrition-goal", "/transformation", "/transformation/photo", "/squad",
     "/squad/encourage", "/rest-days", "/squad/messages", "/squad/report", "/squad/block",
     "/squad/challenge", "/squad/challenge/vote", "/squad/challenge/start", "/squad/challenge/cancel", "/squad/sharing",
@@ -730,7 +755,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
         sex: row.sex || null,
       },
       weight: { current, previous, change: current != null && previous != null ? Math.round((current - previous) * 10) / 10 : null, history, lastWeighIn },
-      week: await weekPayload(pool, uid, mondayOf(today)),
+      week: await weekPayload(pool, uid, mondayOf(today), today),
       lastTrained,
       customWorkouts: customs,
       nutrition: { ...nutrition, proteinGoal: proteinGoalFor(row, current) },
@@ -742,7 +767,36 @@ export async function handleV2(c: Ctx): Promise<boolean> {
   // ── GET /week ──
   if (path === "/week" && method === "GET") {
     const ws = cleanDate(q.weekStart) || mondayOf(today);
-    return res.json(await weekPayload(pool, uid, mondayOf(ws))), true;
+    return res.json(await weekPayload(pool, uid, mondayOf(ws), today)), true;
+  }
+
+  // ── GET /calendar ── one month (or any range up to ~2 months)
+  if (path === "/calendar" && method === "GET") {
+    const from = cleanDate(q.from), to = cleanDate(q.to);
+    if (!from || !to || to < from || daysBetween(from, to) > 62) return res.status(400).json({ error: "Invalid date range" }), true;
+    return res.json(await calendarPayload(pool, uid, from, to, today)), true;
+  }
+
+  // ── /plans ── set or remove a future workout
+  if (path === "/plans") {
+    if (method === "POST") {
+      const date = cleanDate(body.planDate);
+      if (!date || date < today || daysBetween(today, date) > 366) return res.status(400).json({ error: "Pick a day from today up to a year ahead" }), true;
+      const category = String(body.category || "").slice(0, 80);
+      const known = (WORKOUT_TYPES as readonly string[]).includes(category)
+        || (await pool.query("SELECT 1 FROM custom_workout_days WHERE user_id = $1 AND key = $2", [uid, category])).rows.length > 0;
+      if (!known) return res.status(400).json({ error: "Pick a workout type" }), true;
+      await pool.query(
+        "INSERT INTO planned_workouts (user_id, local_date, category) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        [uid, date, category],
+      );
+      return res.json({ ok: true }), true;
+    }
+    if (method === "DELETE") {
+      await pool.query("DELETE FROM planned_workouts WHERE user_id = $1 AND id = $2", [uid, Number(q.id) || 0]);
+      return res.json({ ok: true }), true;
+    }
+    return res.status(405).json({ error: "Method not allowed" }), true;
   }
 
   // ── /weight ──

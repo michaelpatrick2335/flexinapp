@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
-import { api, homeKey, localDate, addDays, mondayOf, daysAgoLabel, prettyDate, WORKOUT_TYPES, type HomePayload, type WeekPayload } from "@/lib/v2";
+import { api, homeKey, localDate, addDays, mondayOf, daysAgoLabel, prettyDate, typeName, WORKOUT_TYPES, type DayInfo, type HomePayload, type WeekPayload } from "@/lib/v2";
 import { Card, BellIcon, CameraIcon, Sheet } from "@/components/AppNav";
 import { Logo } from "@/components/Logo";
 
@@ -13,7 +13,9 @@ export interface HomeV2Props {
   onOpenNutrition: () => void;
   onOpenProfile: () => void;
   /** Tap a day in the week strip to edit what was logged that day. */
-  onOpenDay?: (day: { date: string; workouts: { id: number; category: string; mode: string }[] }) => void;
+  onOpenDay?: (day: DayInfo) => void;
+  /** Tap "Your Week" to open the month calendar. */
+  onOpenCalendar: () => void;
 }
 
 function greeting() {
@@ -105,9 +107,10 @@ export function HomeV2(p: HomeV2Props) {
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, padding: "0 2px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <button aria-label="Previous week" data-testid="week-prev" onClick={() => setWeekOffset((o) => o - 1)} style={arrowBtn(t)}>‹</button>
-                <div style={{ fontSize: 18, fontWeight: 800 }}>
+                <button type="button" data-testid="open-calendar" onClick={p.onOpenCalendar} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 2px", background: "transparent", border: "none", color: t.text, font: "inherit", fontSize: 18, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>
                   {weekOffset === 0 ? "Your Week" : `${prettyDate(browseStart)} – ${prettyDate(addDays(browseStart, 6))}`}
-                </div>
+                  <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={t.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>
+                </button>
                 {weekOffset < 0 && <button aria-label="Next week" onClick={() => setWeekOffset((o) => Math.min(0, o + 1))} style={arrowBtn(t)}>›</button>}
               </div>
               <div style={{ fontSize: 13, color: t.textMuted }} data-testid="week-count">
@@ -115,10 +118,12 @@ export function HomeV2(p: HomeV2Props) {
               </div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 5 }}>
-              {(week?.days || Array.from({ length: 7 }, (_, i) => ({ date: addDays(browseStart, i), workouts: [] as any[] }))).map((d) => {
+              {(week?.days || Array.from({ length: 7 }, (_, i) => ({ date: addDays(browseStart, i), workouts: [] }) as DayInfo)).map((d) => {
                 const isToday = d.date === today;
                 const done = d.workouts.length > 0;
-                const label = done ? (WORKOUT_TYPES.find((w) => w.key === d.workouts[0].category)?.name || data.customWorkouts.find((c) => c.key === d.workouts[0].category)?.name || "Workout") : isToday ? "Today" : "";
+                const plan = done ? undefined : d.planned?.[0];
+                const label = done || plan ? typeName((plan || d.workouts[0]).category, data.customWorkouts) : isToday ? "Today" : "";
+                const extra = (done ? d.workouts.length : d.planned?.length || 0) - 1;
                 return (
                   <button key={d.date} type="button" data-testid={`week-day-${d.date}`} onClick={() => p.onOpenDay?.(d)} style={{ cursor: "pointer", color: "inherit", font: "inherit", borderRadius: 12, padding: "8px 2px", textAlign: "center", minWidth: 0, background: isToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${isToday ? t.accent : t.border}` }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: isToday ? t.text : t.textMuted }}>
@@ -130,17 +135,17 @@ export function HomeV2(p: HomeV2Props) {
                           <svg width="12" height="12" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke={t.accentText} strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
                         </span>
                       ) : (
-                        <span style={{ width: 16, height: 16, borderRadius: 8, border: `1.5px solid ${t.textDim}` }} />
+                        <span style={{ width: 16, height: 16, borderRadius: 8, border: plan ? `2px dashed ${t.accent}` : `1.5px solid ${t.textDim}` }} />
                       )}
                     </div>
                     <div style={{ fontSize: 10, color: isToday && !done ? t.accent : t.textMuted, fontWeight: isToday ? 700 : 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", padding: "0 2px", minHeight: 13 }}>
-                      {label}{d.workouts.length > 1 ? ` +${d.workouts.length - 1}` : ""}
+                      {label}{extra > 0 ? ` +${extra}` : ""}
                     </div>
                   </button>
                 );
               })}
             </div>
-            <div style={{ fontSize: 12, color: t.textDim, textAlign: "center", marginTop: 8 }}>Tap a day to change or add a workout</div>
+            <div style={{ fontSize: 12, color: t.textDim, textAlign: "center", marginTop: 8 }}>Tap a day to add or plan a workout</div>
           </Card>
 
           {/* Today's workout */}

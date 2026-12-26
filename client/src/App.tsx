@@ -25,11 +25,12 @@ import { AppNav, Sheet, inputStyle, type Tab } from "@/components/AppNav";
 import { HomeV2 } from "@/pages/HomeV2";
 import { LogExercises } from "@/pages/LogExercises";
 import { DaySheet } from "@/components/DaySheet";
+import { CalendarSheet } from "@/components/CalendarSheet";
 import { Nutrition, MealEditor, useMealScanner, type Draft } from "@/pages/Nutrition";
 import { SquadV2 } from "@/pages/SquadV2";
 import { WeightSheet, PhotoCheckinSheet } from "@/components/Checkins";
 import { ProfileSections } from "@/components/ProfileSections";
-import { api, homeKey, localDate, daysAgoLabel, WORKOUT_TYPES, type HomePayload } from "@/lib/v2";
+import { api, homeKey, localDate, daysAgoLabel, WORKOUT_TYPES, type DayInfo, type HomePayload } from "@/lib/v2";
 import type { User } from "@shared/schema";
 
 const IS_IOS = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios";
@@ -360,7 +361,8 @@ function AuthenticatedShell() {
   const [photoOpen, setPhotoOpen] = useState(false);
   const [mealDraft, setMealDraft] = useState<Draft | null>(null);
   const [completing, setCompleting] = useState(false);
-  const [openDay, setOpenDay] = useState<null | { date: string; workouts: { id: number; category: string; mode: string }[] }>(null);
+  const [openDay, setOpenDay] = useState<null | DayInfo>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const scanner = useMealScanner((d) => setMealDraft(d), toast);
   const t = useTheme();
   const today = localDate();
@@ -471,6 +473,7 @@ function AuthenticatedShell() {
         onOpenNutrition={() => goTab("nutrition")}
         onOpenProfile={() => goTab("profile")}
         onOpenDay={(d) => setOpenDay(d)}
+        onOpenCalendar={() => setCalendarOpen(true)}
       />
     );
   }
@@ -554,14 +557,16 @@ function AuthenticatedShell() {
         )}
       </Sheet>
 
+      <CalendarSheet open={calendarOpen} today={today} customs={home.data?.customWorkouts || []} onClose={() => setCalendarOpen(false)} onOpenDay={setOpenDay} />
+      {/* After the calendar so it stacks on top; closing it returns to the calendar. */}
       <DaySheet
         day={openDay}
         today={today}
         customs={home.data?.customWorkouts || []}
         toast={toast}
         onClose={() => setOpenDay(null)}
-        onEditExercises={(w) => setScreen({ name: "log-exercises", category: { key: w.key, name: w.name }, workoutId: w.id, back: "home" })}
-        onLogExercisesForDay={(w, date) => setScreen({ name: "log-exercises", category: w, date, back: "home" })}
+        onEditExercises={(w) => { setCalendarOpen(false); setScreen({ name: "log-exercises", category: { key: w.key, name: w.name }, workoutId: w.id, back: "home" }); }}
+        onLogExercisesForDay={(w, date) => { setCalendarOpen(false); setScreen({ name: "log-exercises", category: w, date, back: "home" }); }}
       />
 
       <WeightSheet open={!!weightOpen} weekly={weightOpen === "weekly"} current={home.data?.weight.current ?? null} toast={toast}

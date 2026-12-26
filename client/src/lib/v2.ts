@@ -87,10 +87,20 @@ export function typeName(key: string, customs: { key: string; name: string }[] =
 }
 
 // ── Payload types ──
+export interface DayInfo {
+  date: string;
+  workouts: { id: number; category: string; mode: string }[];
+  /** Workouts set for today or later that aren't done yet. */
+  planned?: { id: number; category: string }[];
+}
+export interface CalendarPayload {
+  workouts: { id: number; category: string; mode: string; date: string }[];
+  planned: { id: number; category: string; date: string }[];
+}
 export interface WeekPayload {
   weekStart: string;
   weekEnd: string;
-  days: { date: string; workouts: { id: number; category: string; mode: string }[] }[];
+  days: DayInfo[];
   count: number;
   daysTrained: number;
 }

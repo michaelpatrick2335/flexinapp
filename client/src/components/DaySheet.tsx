@@ -1,15 +1,15 @@
 import React, { useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
-import { api, prettyDate, typeName, WORKOUT_TYPES } from "@/lib/v2";
+import { api, prettyDate, typeName, WORKOUT_TYPES, type DayInfo } from "@/lib/v2";
 import { Sheet } from "@/components/AppNav";
 import { queryClient } from "@/lib/queryClient";
 
 // Tap any day in "Your Week" (this week or a previous one) to fix what you
 // logged: change the workout type, edit exercises, remove it, or add a
-// workout you forgot to log that day.
+// workout you forgot to log that day. Future days are for planning.
 
 export interface DaySheetProps {
-  day: { date: string; workouts: { id: number; category: string; mode: string }[] } | null;
+  day: DayInfo | null;
   today: string;
   customs: { key: string; name: string }[];
   onClose: () => void;
@@ -63,12 +63,57 @@ export function DaySheet({ day, today, customs, onClose, onEditExercises, onLogE
     } catch (e: any) { toast(e?.message || "Couldn't log it"); } finally { setBusy(false); }
   }
 
+  async function plan(w: { key: string; name: string }) {
+    setBusy(true);
+    try {
+      await api.post("/api/plans", { category: w.key, planDate: day!.date, localDate: today });
+      await refresh();
+      toast(`${w.name} planned for ${prettyDate(day!.date, { weekday: "short", month: "short", day: "numeric" })}`);
+      close();
+    } catch (e: any) { toast(e?.message || "Couldn't plan it"); } finally { setBusy(false); }
+  }
+  async function unplan(id: number) {
+    setBusy(true);
+    try {
+      await api.del(`/api/plans?id=${id}`);
+      await refresh();
+      toast("Plan removed");
+      close();
+    } catch (e: any) { toast(e?.message || "Couldn't remove it"); } finally { setBusy(false); }
+  }
+
+  const plans = day.planned || [];
+  const planCards = plans.map((w) => {
+    const name = typeName(w.category, customs);
+    return (
+      <div key={`p${w.id}`} data-testid={`day-plan-${w.id}`} style={{ padding: 12, borderRadius: 14, border: `1.5px dashed ${t.accent}`, background: t.bgInput, marginBottom: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+          <div style={{ fontSize: 17, fontWeight: 800 }}>{name}</div>
+          <div style={{ fontSize: 12, color: t.textMuted }}>Planned</div>
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          {!isFuture && <button disabled={busy} data-testid={`plan-done-${w.id}`} onClick={() => quickAdd({ key: w.category, name })} style={{ ...small, borderColor: t.accent, color: t.accent }}>Mark it done</button>}
+          {!isFuture && <button onClick={() => { close(); onLogExercisesForDay({ key: w.category, name }, day.date); }} style={small}>Log exercises</button>}
+          <button disabled={busy} data-testid={`plan-remove-${w.id}`} onClick={() => unplan(w.id)} style={{ ...small, color: t.textMuted }}>Remove</button>
+        </div>
+      </div>
+    );
+  });
+
   const title = day.date === today ? "Today" : prettyDate(day.date, { weekday: "long", month: "short", day: "numeric" });
 
   return (
     <Sheet open onClose={close} title={title}>
       {isFuture ? (
-        <div style={{ color: t.textMuted, fontSize: 14, paddingBottom: 12 }}>You can't log a workout for a future day yet.</div>
+        <>
+          {planCards}
+          <div style={{ fontSize: 14, color: t.textMuted, marginBottom: 10 }}>{plans.length ? "Add another workout" : "What do you want to train?"}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {types.filter((w) => !plans.some((x) => x.category === w.key)).map((w) => (
+              <button key={w.key} disabled={busy} data-testid={`plan-type-${w.key}`} onClick={() => plan(w)} style={{ ...btn(), opacity: busy ? 0.6 : 1 }}>{w.name}</button>
+            ))}
+          </div>
+        </>
       ) : typeof mode === "number" ? (
         <>
           <div style={{ fontSize: 14, color: t.textMuted, marginBottom: 10 }}>What did you actually train?</div>
@@ -111,7 +156,8 @@ export function DaySheet({ day, today, customs, onClose, onEditExercises, onLogE
         )
       ) : (
         <>
-          {!day.workouts.length && <div style={{ color: t.textMuted, fontSize: 14, marginBottom: 12 }}>Nothing logged this day.</div>}
+          {planCards}
+          {!day.workouts.length && !plans.length && <div style={{ color: t.textMuted, fontSize: 14, marginBottom: 12 }}>Nothing logged this day.</div>}
           {day.workouts.map((w) => {
             const name = typeName(w.category, customs);
             return (
