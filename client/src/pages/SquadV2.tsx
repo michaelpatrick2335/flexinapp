@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
 import { api } from "@/lib/v2";
+import { queryClient } from "@/lib/queryClient";
 import { markSquadSeen, useSquad, type Post } from "@/lib/squad";
 import { Card, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
 import { SquadFeed } from "@/components/SquadFeed";
@@ -10,6 +11,8 @@ import { SquadChallenge } from "@/components/SquadChallenge";
 export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyTo?: Post | null }) {
   const t = useTheme();
   const { data, isLoading, refetch } = useSquad(20_000);
+  // Always load the latest when this page opens.
+  useEffect(() => { refetch(); }, []);
   // Looking at the feed clears the "new" dot.
   useEffect(() => { markSquadSeen(data); }, [data]);
   const [sheet, setSheet] = useState<null | "create" | "join" | "invite">(null);
@@ -21,9 +24,17 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
 
   const me = data?.members.find((m) => m.isMe);
 
+  const [switching, setSwitching] = useState<number | null>(null);
+  /** Posts, chat and challenge together. */
+  const refresh = () => Promise.all([refetch(), queryClient.invalidateQueries({ predicate: (q) => ["v2-chat", "v2-challenge"].includes(String(q.queryKey[0])) })]);
+
   async function switchTo(id: number) {
-    await api.post("/api/groups/active", { groupId: id }).catch(() => {});
-    refetch();
+    if (switching) return;
+    setSwitching(id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    try { await api.post("/api/groups/active", { groupId: id }); await refresh(); }
+    catch { toast("Couldn't switch squads. Try again."); }
+    finally { setSwitching(null); }
   }
   async function create() {
     setBusy(true); setErr("");
@@ -58,7 +69,7 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
 
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "max(env(safe-area-inset-top), 14px) 14px 120px", color: t.text }}>
-      <PullToRefresh onRefresh={() => refetch()} />
+      <PullToRefresh onRefresh={refresh} />
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
         <div style={{ fontSize: 25, fontWeight: 800, letterSpacing: -0.4 }}>Squad</div>
         {data?.active && (
@@ -69,7 +80,7 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
       {/* Squad switcher */}
       <div className="no-bar" style={{ display: "flex", gap: 8, overflowX: "auto", margin: "12px -14px 0", padding: "0 14px 2px" }}>
         {data?.groups.map((g) => {
-          const on = g.id === data.active?.id;
+          const on = g.id === (switching ?? data.active?.id);
           return (
             <button key={g.id} onClick={() => switchTo(g.id)} style={{ flex: "0 0 auto", padding: "8px 14px", borderRadius: 20, cursor: "pointer", border: `1.5px solid ${on ? t.accent : t.border}`, background: on ? t.accentSoft : t.bgElevated, color: t.text, fontWeight: on ? 800 : 600, fontSize: 14 }}>
               {g.name} <span style={{ color: t.textMuted, fontWeight: 500 }}>· {g.memberCount}</span>
@@ -90,7 +101,7 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
           <GhostButton onClick={() => setSheet("join")} style={{ marginTop: 10 }}>Join with a code</GhostButton>
         </Card>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, marginTop: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, marginTop: 14, opacity: switching ? 0.45 : 1, transition: "opacity 0.15s ease" }}>
           {/* One feed: posts and chat together */}
           <SquadFeed
             key={`f${data.active.id}`}

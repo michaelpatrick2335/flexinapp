@@ -3,13 +3,18 @@ import { queryClient } from "./queryClient";
 import { api, localDate } from "./v2";
 import { tap } from "./haptics";
 
-export interface Post { id: number; userId: number; name: string; type: string; text: string; createdAt: string; reactions: { icon: string; userId: number }[] }
+export interface Post { id: number; userId: number; name: string; type: string; text: string; createdAt: string; reactions: { icon: string; userId: number }[]; groupId?: number; /** Same across squads, used to remember what was watched. */ storyId?: number }
 export interface Member { id: number; name: string; avatarUrl: string | null; weekCount: number; lastWorkoutDate: string | null; daysSinceWorkout: number | null; restToday: boolean; isMe: boolean }
 export interface SquadPayload {
   groups: { id: number; name: string; joinCode: string; memberCount: number }[];
   active: { id: number; name: string; joinCode: string; memberCount: number } | null;
   members: Member[];
   activity: Post[];
+  /** Members of your other squads. */
+  people?: { id: number; name: string; avatarUrl: string | null; groupId: number }[];
+  /** Last 24 hours across all your squads. */
+  stories?: Post[];
+  latestMessages?: { id: number; userId: number; name: string; body: string; icon: string | null; photo: boolean; createdAt: string }[];
   reminders: { memberId: number; name: string; text: string }[];
   squadWeekTotal?: number;
   shareWeightLoss?: boolean;
@@ -32,7 +37,7 @@ export function useSquad(refetchInterval: number | false = 60_000) {
 }
 
 /** Add or remove a reaction. Shows instantly, then syncs. */
-export async function reactTo(postId: number, icon: string) {
+export async function reactTo(postId: number, icon: string, groupId?: number) {
   const key = squadKey();
   const data = queryClient.getQueryData<SquadPayload>(key);
   const me = data?.members.find((m) => m.isMe)?.id;
@@ -48,7 +53,7 @@ export async function reactTo(postId: number, icon: string) {
         : [...p.reactions, { icon, userId: me }],
     }),
   });
-  await api.post(`/api/groups/${data.active.id}/activity/${postId}/reactions`, { icon }).catch(() => {});
+  await api.post(`/api/groups/${groupId ?? data.active.id}/activity/${postId}/reactions`, { icon }).catch(() => {});
   queryClient.invalidateQueries({ queryKey: key });
 }
 

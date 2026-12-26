@@ -384,7 +384,7 @@ function AuthenticatedShell() {
   const [replyTo, setReplyTo] = useState<Post | null>(null);
 
   // Coming back to the app: bring Home and Squad up to date.
-  const freshen = () => queryClient.invalidateQueries({ predicate: (q) => ["v2-home", "v2-squad", "v2-week", "/api/notifications"].includes(String(q.queryKey[0])) });
+  const freshen = () => queryClient.invalidateQueries({ predicate: (q) => ["v2-home", "v2-squad", "v2-week", "v2-chat", "v2-challenge", "/api/notifications"].includes(String(q.queryKey[0])) });
   useEffect(() => {
     let left = 0;
     const onVis = () => { if (document.hidden) left = Date.now(); else if (left && Date.now() - left > 10_000) freshen(); };
@@ -401,10 +401,18 @@ function AuthenticatedShell() {
     setScreen({ name: "tab", tab });
   };
   useLayoutEffect(() => {
-    const top = screen.name === "tab" && !replyTo ? scrolls.current[screen.tab] || 0 : 0;
+    // Squad always opens at the top, on the newest activity.
+    const top = screen.name === "tab" && screen.tab !== "squad" ? scrolls.current[screen.tab] || 0 : 0;
     window.scrollTo({ top, behavior: "instant" as ScrollBehavior });
   }, [screen.name, screen.name === "tab" ? screen.tab : ""]);
-  const reply = (p: Post) => { goTab("squad"); setReplyTo(p); };
+  const openSquad = async (groupId?: number) => {
+    if (groupId && groupId !== squad.data?.active?.id) {
+      await api.post("/api/groups/active", { groupId }).catch(() => {});
+      await squad.refetch();
+    }
+    goTab("squad");
+  };
+  const reply = async (p: Post) => { await openSquad(p.groupId); setReplyTo(p); };
   const currentTab: Tab = screen.name === "tab" ? screen.tab : screen.name === "log-exercises" ? screen.back : "profile";
   const todaysWorkoutFor = (key: string) => home.data?.week.days.find((d) => d.date === today)?.workouts.find((w) => w.category === key) || null;
 
@@ -499,10 +507,9 @@ function AuthenticatedShell() {
         onUpdateWeight={() => setWeightOpen("manual")}
         onScanMeal={() => scanner.open()}
         onOpenNutrition={() => goTab("nutrition")}
-        onOpenSquad={() => goTab("squad")}
+        onOpenSquad={openSquad}
         onReply={reply}
         onLog={() => setTypePicker(true)}
-        toast={toast}
         onOpenDay={(d) => setOpenDay(d)}
         onOpenCalendar={() => setCalendarOpen(true)}
       />

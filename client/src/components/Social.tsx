@@ -29,21 +29,24 @@ export function Avatar({ name, url, size = 38, ring }: { name: string; url?: str
 }
 
 // ── Stories: each member's posts from the last 24 hours ──
-type Story = { member: Member; posts: Post[]; unseen: boolean };
+type Person = Pick<Member, "id" | "name" | "avatarUrl"> & { isMe?: boolean; groupId?: number };
+type Story = { member: Person; posts: Post[]; unseen: boolean };
+const sid = (p: Post) => p.storyId ?? p.id;
 
 export function StoryRow({ squad, myName, myPic, onLog, onOpenSquad, onReply }: {
-  squad?: SquadPayload; myName: string; myPic?: string | null; onLog: () => void; onOpenSquad: () => void; onReply: (p: Post) => void;
+  squad?: SquadPayload; myName: string; myPic?: string | null; onLog: () => void; onOpenSquad: (groupId?: number) => void; onReply: (p: Post) => void;
 }) {
   const t = useTheme();
   const [openAt, setOpenAt] = useState<null | Story[]>(null);
   const [, redraw] = useState(0);
   const seen = storySeen();
   const since = Date.now() - 86400_000;
-  const stories: Story[] = (squad?.members || [])
+  // Everyone from all your squads, each person once.
+  const stories: Story[] = ([...(squad?.members || []), ...(squad?.people || [])] as Person[])
     .filter((m) => !squad?.blocked?.includes(m.id))
     .map((member) => {
-      const posts = (squad?.activity || []).filter((p) => p.userId === member.id && Date.parse(p.createdAt) > since).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-      return { member, posts, unseen: posts.some((p) => p.id > (seen[member.id] || 0)) };
+      const posts = (squad?.stories || []).filter((p) => p.userId === member.id && Date.parse(p.createdAt) > since).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+      return { member, posts, unseen: posts.some((p) => sid(p) > (seen[member.id] || 0)) };
     });
   const mine = stories.find((s) => s.member.isMe);
   const others = stories.filter((s) => !s.member.isMe).sort((a, b) => Number(b.unseen) - Number(a.unseen) || Number(!!b.posts.length) - Number(!!a.posts.length));
@@ -68,13 +71,13 @@ export function StoryRow({ squad, myName, myPic, onLog, onOpenSquad, onReply }: 
           </button>
         </div>
         {others.map((s) => (
-          <button key={s.member.id} data-testid={`story-${s.member.id}`} onClick={() => (s.posts.length ? play(s) : onOpenSquad())} style={item}>
+          <button key={s.member.id} data-testid={`story-${s.member.id}`} onClick={() => (s.posts.length ? play(s) : onOpenSquad(s.member.groupId))} style={item}>
             <Avatar name={s.member.name} url={s.member.avatarUrl} size={62} ring={s.unseen ? "new" : "seen"} />
             <span style={{ ...name, color: s.unseen ? t.text : t.textMuted }}>{s.member.name.split(" ")[0]}</span>
           </button>
         ))}
-        {squad && others.length < 3 && (
-          <button data-testid="story-invite" onClick={onOpenSquad} style={item}>
+        {squad && (
+          <button data-testid="story-invite" onClick={() => onOpenSquad()} style={item}>
             <span style={{ width: 70, height: 70, borderRadius: 35, border: `1.5px dashed ${t.textDim}`, display: "grid", placeItems: "center", color: t.textMuted, fontSize: 28, fontWeight: 300, lineHeight: 1 }}>+</span>
             <span style={{ ...name, color: t.textMuted }}>{squad.active ? "Invite" : "Add squad"}</span>
           </button>
@@ -94,7 +97,7 @@ function StoryViewer({ stories, myId, onClose, onReply }: { stories: Story[]; my
   const story = stories[at.s];
   const post = story.posts[at.p];
 
-  useEffect(() => { markStorySeen(post.userId, post.id); setSent(null); }, [post.id]);
+  useEffect(() => { markStorySeen(post.userId, sid(post)); setSent(null); }, [post.id]);
   useEffect(() => {
     const y = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -146,13 +149,42 @@ function StoryViewer({ stories, myId, onClose, onReply }: { stories: Story[]; my
           <button data-testid="story-reply" onClick={() => { onClose(); onReply(post); }} style={{ flex: 1, height: 46, borderRadius: 23, border: "1.5px solid rgba(255,255,255,0.6)", background: "transparent", color: "#fff", textAlign: "left", padding: "0 18px", fontSize: 15, cursor: "pointer" }}>Reply…</button>
           {REACTIONS.map((icon) => (
             <button key={icon} aria-label={`React ${icon}`} data-testid={`story-react-${icon}`} disabled={!!sent}
-              onClick={() => { setSent(icon); if (!post.reactions.some((r) => r.icon === icon && r.userId === myId)) reactTo(post.id, icon); else tap(); }}
+              onClick={() => { setSent(icon); if (!post.reactions.some((r) => r.icon === icon && r.userId === myId)) reactTo(post.id, icon, post.groupId); else tap(); }}
               className={sent === icon ? "flx-pop-in" : undefined}
               style={{ width: 46, height: 46, padding: 0, borderRadius: 23, border: "none", background: sent === icon ? "rgba(255,255,255,0.28)" : "transparent", fontSize: 26, cursor: "pointer" }}>{icon}</button>
           ))}
         </div>
       ) : <div style={{ textAlign: "center", fontSize: 14, opacity: 0.85, height: 46, display: "grid", placeItems: "center" }}>{post.reactions.length ? `${post.reactions.map((r) => r.icon).join(" ")}` : "Shared with your squad"}</div>}
     </div>
+  );
+}
+
+// ── Home: what's new in the squad you have open ──
+export function SquadCard({ squad, onOpen }: { squad?: SquadPayload; onOpen: () => void }) {
+  const t = useTheme();
+  if (!squad) return null;
+  const me = squad.members.find((m) => m.isMe)?.id;
+  const rows = [
+    ...squad.activity.map((p) => ({ key: `p${p.id}`, userId: p.userId, name: p.name, at: p.createdAt, text: headline(p) })),
+    ...(squad.latestMessages || []).map((m) => ({ key: `m${m.id}`, userId: m.userId, name: m.name, at: m.createdAt, text: m.photo ? `Shared a photo${m.body ? `: ${m.body}` : ""}` : [m.icon, m.body].filter(Boolean).join(" ") })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 3);
+  return (
+    <button data-testid="squad-card" onClick={onOpen} style={{ display: "block", width: "100%", textAlign: "left", font: "inherit", color: t.text, cursor: "pointer", background: t.bgElevated, border: `1px solid ${t.border}`, borderRadius: 16, padding: "12px 14px", margin: "2px 0 14px" }}>
+      <span style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: rows.length ? 6 : 2 }}>
+        <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{squad.active?.name || "Squad activity"}</span>
+        <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={t.textMuted} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
+      </span>
+      {rows.map((r) => (
+        <span key={r.key} style={{ display: "flex", alignItems: "center", gap: 9, padding: "5px 0" }}>
+          <Avatar name={r.name} url={squad.members.find((m) => m.id === r.userId)?.avatarUrl} size={28} />
+          <span style={{ flex: 1, minWidth: 0, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <b>{r.userId === me ? "You" : r.name.split(" ")[0]}</b> {r.text}
+          </span>
+          <span style={{ fontSize: 12, color: t.textMuted, flexShrink: 0 }}>{ago(r.at)}</span>
+        </span>
+      ))}
+      {!rows.length && <span style={{ fontSize: 14, color: t.textMuted, lineHeight: 1.45 }}>{squad.active ? "Nothing yet. Log a workout and it shows up here." : "Start a squad and your friends' workouts show up here."}</span>}
+    </button>
   );
 }
 

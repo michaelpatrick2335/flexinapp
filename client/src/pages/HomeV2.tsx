@@ -4,7 +4,7 @@ import { useTheme } from "@/lib/ThemeProvider";
 import { api, homeKey, localDate, addDays, mondayOf, daysAgoLabel, prettyDate, typeName, WORKOUT_TYPES, type DayInfo, type HomePayload, type WeekPayload } from "@/lib/v2";
 import { Card, BellIcon, CameraIcon, Sheet } from "@/components/AppNav";
 import { Logo } from "@/components/Logo";
-import { ChatIcon, PostCard, PostMenu, PullToRefresh, StoryRow } from "@/components/Social";
+import { ChatIcon, PullToRefresh, SquadCard, StoryRow } from "@/components/Social";
 import { squadUnseen, useSquad, type Post } from "@/lib/squad";
 
 export interface HomeV2Props {
@@ -13,12 +13,12 @@ export interface HomeV2Props {
   onUpdateWeight: () => void;
   onScanMeal: () => void;
   onOpenNutrition: () => void;
-  onOpenSquad: () => void;
+  /** Opens Squad, switching to a given squad first when passed. */
+  onOpenSquad: (groupId?: number) => void;
   /** Reply to a squad post: opens Squad with the reply ready to type. */
   onReply: (p: Post) => void;
   /** Opens the "What are you training?" picker. */
   onLog: () => void;
-  toast: (m: string) => void;
   /** Tap a day in the week strip to edit what was logged that day. */
   onOpenDay?: (day: DayInfo) => void;
   /** Tap "Your Week" to open the month calendar. */
@@ -45,7 +45,6 @@ export function HomeV2(p: HomeV2Props) {
   });
   const squad = useSquad();
   const [bellOpen, setBellOpen] = useState(false);
-  const [postMenu, setPostMenu] = useState<Post | null>(null);
 
   // Previous-week browsing
   const [weekOffset, setWeekOffset] = useState(0);
@@ -72,21 +71,24 @@ export function HomeV2(p: HomeV2Props) {
 
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "0 14px 100px", color: t.text }}>
-      <PullToRefresh onRefresh={() => Promise.all([refetch(), squad.refetch(), notif.refetch()])} />
-      {/* Header: stays put while the page scrolls */}
-      <div style={{ position: "sticky", top: 0, zIndex: 20, margin: "0 -14px", padding: "max(env(safe-area-inset-top), 8px) 14px 4px", background: t.bg, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      {/* Header: pinned to the top of the screen, logo on the left */}
+      <div data-testid="home-header" style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 20, background: t.bg }}>
+       <div style={{ maxWidth: 480, margin: "0 auto", padding: "max(env(safe-area-inset-top), 8px) 14px 4px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span style={{ marginLeft: -11, display: "flex" }}><Logo width={88} /></span>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <button aria-label="Notifications" data-testid="home-bell" onClick={() => setBellOpen(true)} style={headBtn}>
             <BellIcon color={t.text} size={27} />
             {(notif.data?.unreadCount || 0) > 0 && <span style={dot(t)} />}
           </button>
-          <button aria-label="Squad chat" data-testid="home-chat" onClick={p.onOpenSquad} style={headBtn}>
+          <button aria-label="Squad chat" data-testid="home-chat" onClick={() => p.onOpenSquad()} style={headBtn}>
             <ChatIcon color={t.text} size={27} />
             {squadUnseen(squad.data) && <span style={dot(t)} />}
           </button>
         </div>
+       </div>
       </div>
+      <div aria-hidden style={{ height: "calc(max(env(safe-area-inset-top), 8px) + 48px)" }} />
+      <PullToRefresh onRefresh={() => Promise.all([refetch(), squad.refetch(), notif.refetch()])} />
       <StoryRow squad={squad.data} myName={data?.user.name || ""} myPic={data?.user.profilePic} onLog={p.onLog} onOpenSquad={p.onOpenSquad} onReply={p.onReply} />
       <div style={{ margin: "0 -14px", padding: "14px 14px 12px", borderTop: `1px solid ${t.border}` }}>
         <div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.3 }} data-testid="home-greeting">
@@ -96,6 +98,7 @@ export function HomeV2(p: HomeV2Props) {
           {new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
         </div>
       </div>
+      <SquadCard squad={squad.data} onOpen={() => p.onOpenSquad()} />
 
       {isLoading || !data ? (
         <div style={{ display: "grid", gap: 12, marginTop: 18 }}>
@@ -191,32 +194,9 @@ export function HomeV2(p: HomeV2Props) {
           {/* Protein */}
           <ProteinCard data={data} onScan={p.onScanMeal} onOpen={p.onOpenNutrition} />
 
-          {/* Squad posts */}
-          <div data-testid="home-feed" style={{ margin: "0 -14px", borderTop: `1px solid ${t.border}` }}>
-            {squad.data && !squad.data.activity.length ? (
-              <div style={{ textAlign: "center", padding: "34px 24px" }}>
-                <div style={{ fontSize: 19, fontWeight: 800 }}>{squad.data.active ? "No squad posts yet" : "Train with your people"}</div>
-                <div style={{ fontSize: 14, color: t.textMuted, lineHeight: 1.5, margin: "6px 0 16px" }}>{squad.data.active ? "Log a workout and it shows up here for your squad." : "Start a squad and your friends' workouts and PRs show up right here."}</div>
-                <button onClick={squad.data.active ? p.onLog : p.onOpenSquad} style={{ padding: "11px 22px", borderRadius: 12, border: "none", background: t.accent, color: t.accentText, fontWeight: 800, fontSize: 15, cursor: "pointer" }}>{squad.data.active ? "Log a workout" : "Start a squad"}</button>
-              </div>
-            ) : squad.data && (
-              <>
-                {squad.data.activity.slice(0, 15).map((a, i) => (
-                  <div key={a.id} style={{ borderTop: i ? `1px solid ${t.border}` : "none" }}>
-                    <PostCard post={a} members={squad.data!.members} onReply={() => p.onReply(a)} onMenu={() => setPostMenu(a)} />
-                  </div>
-                ))}
-                <div style={{ textAlign: "center", padding: "26px 20px 10px", borderTop: `1px solid ${t.border}` }}>
-                  <div style={{ fontSize: 16, fontWeight: 800 }}>You're all caught up</div>
-                  <button onClick={p.onOpenSquad} style={{ marginTop: 4, padding: 8, background: "transparent", border: "none", color: t.name === "pink" ? t.accent : "#6f9bff", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Open squad chat</button>
-                </div>
-              </>
-            )}
-          </div>
         </div>
       )}
 
-      <PostMenu post={postMenu} onClose={() => setPostMenu(null)} toast={p.toast} />
       <Sheet open={bellOpen} onClose={() => { setBellOpen(false); if ((notif.data?.unreadCount || 0) > 0) api.post("/api/notifications/mark-read").then(() => notif.refetch()).catch(() => {}); }} title="Notifications">
         {!notif.data?.items?.length ? (
           <div style={{ color: t.textMuted, fontSize: 14, padding: "10px 0 20px" }}>You're all caught up.</div>

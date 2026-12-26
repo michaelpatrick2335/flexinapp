@@ -27,6 +27,7 @@ export function SquadChallenge({ groupId, myId, toast }: { groupId: number; myId
     queryKey: ["v2-challenge", groupId, today],
     queryFn: () => api.get(`/api/squad/challenge?groupId=${groupId}&date=${today}`),
     refetchInterval: 30_000,
+    refetchOnMount: "always",
   });
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);

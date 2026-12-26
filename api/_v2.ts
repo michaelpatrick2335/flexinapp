@@ -126,6 +126,13 @@ export async function ensureV2Tables(pool: Pool) {
     );
     -- Set when a message replies to a feed post. The reply survives if the post goes away.
     ALTER TABLE squad_messages ADD COLUMN IF NOT EXISTS reply_to_activity_id INTEGER REFERENCES group_activity(id) ON DELETE SET NULL;
+    -- Photo attached to a chat message. Kept apart so loading the chat stays fast.
+    CREATE TABLE IF NOT EXISTS squad_message_photos (
+      message_id INTEGER PRIMARY KEY REFERENCES squad_messages(id) ON DELETE CASCADE,
+      image TEXT NOT NULL,
+      width INTEGER NOT NULL,
+      height INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS idx_squad_messages_group_time ON squad_messages (group_id, created_at DESC);
 
     -- Safety tools required by App Store guideline 1.2 (user-generated content).
@@ -462,7 +469,7 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
   if (!groups.find((g: any) => g.id === activeId)) activeId = groups[0]?.id ?? null;
   const weekStart = mondayOf(today);
   if (!activeId) {
-    return { groups: [], active: null, members: [], activity: [], reminders: [], weekStart };
+    return { groups: [], active: null, members: [], activity: [], reminders: [], people: [], stories: [], latestMessages: [], weekStart };
   }
   const membersRes = await pool.query(
     `SELECT u.id, u.name, u.profile_pic, u.rest_days,
@@ -488,7 +495,7 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
     };
   });
   const actRes = await pool.query(
-    `SELECT a.id, a.user_id, a.activity_type, a.payload, a.created_at, u.name,
+    `SELECT a.id, a.group_id, a.user_id, a.activity_type, a.payload, a.created_at, u.name,
             COALESCE((SELECT json_agg(json_build_object('icon', r.icon, 'userId', r.user_id)) FROM activity_reactions r WHERE r.activity_id = a.id), '[]') AS reactions
        FROM group_activity a JOIN users u ON u.id = a.user_id
       WHERE a.group_id = $1 AND a.activity_type = ANY($2)
@@ -496,17 +503,70 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
       ORDER BY a.created_at DESC LIMIT 40`,
     [activeId, VISIBLE_ACTIVITY, uid],
   );
-  const activity = actRes.rows
-    .map((a: any) => ({
+  const toPost = (a: any) => ({
       id: a.id,
+      groupId: a.group_id,
       userId: a.user_id,
       name: a.name || "Member",
       type: a.activity_type,
       text: activityText(a.activity_type, a.payload, a.name, a.created_at),
       createdAt: a.created_at,
       reactions: a.reactions,
-    }))
-    .filter((a: any) => a.text);
+  });
+  const activity = actRes.rows.map(toPost).filter((a: any) => a.text);
+
+  // Home circles cover every squad you're in, not only the one you have open.
+  const groupIds = groups.map((g: any) => g.id);
+  const people = (
+    await pool.query(
+      `SELECT DISTINCT ON (u.id) u.id, u.name, u.profile_pic, gm.group_id
+         FROM group_members gm JOIN users u ON u.id = gm.user_id
+        WHERE gm.group_id = ANY($1) AND NOT (u.id = ANY($2))
+          AND u.id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $3)
+        ORDER BY u.id, gm.group_id`,
+      [groupIds, members.map((m: any) => m.id), uid],
+    )
+  ).rows.map((m: any) => ({
+    id: m.id,
+    name: m.name || "Member",
+    avatarUrl: m.profile_pic && String(m.profile_pic).length < 400_000 ? m.profile_pic : null,
+    groupId: m.group_id,
+  }));
+  const storyRows = (
+    await pool.query(
+      `SELECT a.id, a.group_id, a.user_id, a.activity_type, a.payload, a.created_at, u.name,
+              COALESCE((SELECT json_agg(json_build_object('icon', r.icon, 'userId', r.user_id)) FROM activity_reactions r WHERE r.activity_id = a.id), '[]') AS reactions
+         FROM group_activity a JOIN users u ON u.id = a.user_id
+        WHERE a.group_id = ANY($1) AND a.activity_type = ANY($2) AND a.created_at > NOW() - INTERVAL '24 hours'
+          AND a.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $3)
+        ORDER BY (a.group_id = $4) DESC, a.id DESC LIMIT 200`,
+      [groupIds, VISIBLE_ACTIVITY, uid, activeId],
+    )
+  ).rows;
+  // A workout is posted once per squad. Show it once, from the open squad when
+  // possible. storyId stays the same whichever squad is open, so "seen" sticks.
+  const byKey = new Map<string, any>();
+  for (const a of storyRows) {
+    const shared = ["workout_complete", "pr", "week_milestone", "weight_loss", "protein_goal"].includes(a.activity_type);
+    const key = shared ? `${a.user_id}|${a.activity_type}|${JSON.stringify(a.payload)}` : String(a.id);
+    const had = byKey.get(key);
+    if (had) had.storyId = Math.min(had.storyId, a.id);
+    else byKey.set(key, { ...toPost(a), storyId: a.id });
+  }
+  const stories = Array.from(byKey.values()).filter((a: any) => a.text);
+
+  // Last few chat messages, for the activity card on Home.
+  const latestMessages = (
+    await pool.query(
+      `SELECT m.id, m.user_id, u.name, m.body, m.icon, m.created_at, EXISTS (SELECT 1 FROM squad_message_photos p WHERE p.message_id = m.id) AS photo
+         FROM squad_messages m JOIN users u ON u.id = m.user_id
+        WHERE m.group_id = $1 AND m.deleted_at IS NULL AND NOT m.hidden
+          AND m.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $2)
+          AND m.id NOT IN (SELECT message_id FROM content_reports WHERE reporter_id = $2 AND message_id IS NOT NULL)
+        ORDER BY m.created_at DESC LIMIT 3`,
+      [activeId, uid],
+    )
+  ).rows.map((m: any) => ({ id: m.id, userId: m.user_id, name: m.name || "Member", body: m.body, icon: m.icon, photo: m.photo, createdAt: m.created_at }));
   // Accountability reminders: members 4+ days without a workout, unless today is a scheduled rest day.
   const reminders = members
     .filter((m: any) => !m.isMe && !m.restToday && (m.daysSinceWorkout === null || m.daysSinceWorkout >= 4))
@@ -533,6 +593,9 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
     active: { id: active.id, name: active.name, joinCode: active.join_code, memberCount: active.member_count },
     members,
     activity,
+    people,
+    stories,
+    latestMessages,
     reminders,
     weekStart,
     squadWeekTotal: members.reduce((s: number, m: any) => s + m.weekCount, 0),
@@ -714,7 +777,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
   const routes = [
     "/home", "/week", "/calendar", "/plans", "/weight", "/checkin/skip", "/workouts", "/exercise-history", "/prs",
     "/meals", "/meal-scan", "/nutrition-goal", "/transformation", "/transformation/photo", "/squad",
-    "/squad/encourage", "/rest-days", "/squad/messages", "/squad/report", "/squad/block",
+    "/squad/encourage", "/rest-days", "/squad/messages", "/squad/photo", "/squad/report", "/squad/block",
     "/squad/challenge", "/squad/challenge/vote", "/squad/challenge/start", "/squad/challenge/cancel", "/squad/sharing",
   ];
   if (!routes.includes(path)) return false;
@@ -1150,9 +1213,10 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     if (!(await isMember(pool, gid, uid))) return res.status(403).json({ error: "You're not in this squad" }), true;
     if (method === "GET") {
       const r = await pool.query(
-        `SELECT m.id, m.user_id, m.body, m.icon, m.created_at, u.name, u.profile_pic,
+        `SELECT m.id, m.user_id, m.body, m.icon, m.created_at, u.name, u.profile_pic, p.width AS p_w, p.height AS p_h,
                 a.id AS a_id, a.activity_type AS a_type, a.payload AS a_payload, a.created_at AS a_created, au.name AS a_name
            FROM squad_messages m JOIN users u ON u.id = m.user_id
+           LEFT JOIN squad_message_photos p ON p.message_id = m.id
            LEFT JOIN group_activity a ON a.id = m.reply_to_activity_id AND a.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $2)
            LEFT JOIN users au ON au.id = a.user_id
           WHERE m.group_id = $1 AND m.deleted_at IS NULL AND m.hidden = FALSE
@@ -1166,6 +1230,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
           id: m.id, userId: m.user_id, name: m.name || "Member", body: m.body, icon: m.icon,
           avatarUrl: m.profile_pic && String(m.profile_pic).length < 400_000 ? m.profile_pic : null,
           createdAt: m.created_at, isMe: m.user_id === uid,
+          photo: m.p_w ? { w: m.p_w, h: m.p_h } : null,
           replyTo: m.a_id ? activityText(m.a_type, m.a_payload, m.a_name, m.a_created) || null : null,
         })),
       }), true;
@@ -1173,38 +1238,71 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     if (method === "POST") {
       const icon = typeof body.icon === "string" && CHAT_ICONS.includes(body.icon) ? body.icon : null;
       const text = cleanText(String(body.body || "")).slice(0, 500);
-      if (!text && !icon) return res.status(400).json({ error: "Type a message or pick an icon" }), true;
+      const image = body.image ? String(body.image) : null;
+      if (!text && !icon && !image) return res.status(400).json({ error: "Type a message or pick an icon" }), true;
+      if (image) {
+        if (image.length > 2_000_000) return res.status(413).json({ error: "That photo is too large" }), true;
+        if (!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(image)) return res.status(400).json({ error: "That photo couldn't be read" }), true;
+        const day = await pool.query("SELECT COUNT(*)::int n FROM squad_messages m JOIN squad_message_photos p ON p.message_id = m.id WHERE m.user_id = $1 AND m.created_at > NOW() - INTERVAL '24 hours'", [uid]);
+        if (day.rows[0].n >= 30) return res.status(429).json({ error: "You've hit today's photo limit. Try again tomorrow." }), true;
+      }
       const recent = await pool.query("SELECT COUNT(*)::int n FROM squad_messages WHERE user_id = $1 AND created_at > NOW() - INTERVAL '1 minute'", [uid]);
       if (recent.rows[0].n >= 20) return res.status(429).json({ error: "Slow down a little. Try again in a minute." }), true;
       // Replies can only point at a post in this same squad.
       const replyId = Number(body.replyToActivityId) || null;
       const target = replyId ? (await pool.query("SELECT id FROM group_activity WHERE id = $1 AND group_id = $2", [replyId, gid])).rows[0]?.id ?? null : null;
-      const r = await pool.query("INSERT INTO squad_messages (group_id, user_id, body, icon, reply_to_activity_id) VALUES ($1,$2,$3,$4,$5) RETURNING id", [gid, uid, text, icon, target]);
+      const side = (v: any) => Math.min(4000, Math.max(1, Math.round(Number(v)) || 1000));
+      // One statement, so a message never lands without its photo.
+      const r = image
+        ? await pool.query(
+            `WITH m AS (INSERT INTO squad_messages (group_id, user_id, body, icon, reply_to_activity_id) VALUES ($1,$2,$3,$4,$5) RETURNING id)
+             INSERT INTO squad_message_photos (message_id, image, width, height) SELECT id, $6, $7, $8 FROM m RETURNING message_id AS id`,
+            [gid, uid, text, icon, target, image, side(body.width), side(body.height)])
+        : await pool.query("INSERT INTO squad_messages (group_id, user_id, body, icon, reply_to_activity_id) VALUES ($1,$2,$3,$4,$5) RETURNING id", [gid, uid, text, icon, target]);
       return res.json({ ok: true, id: r.rows[0].id }), true;
     }
     if (method === "DELETE") {
       // Soft delete, own messages only.
-      await pool.query("UPDATE squad_messages SET deleted_at = NOW() WHERE id = $1 AND user_id = $2 AND group_id = $3", [Number(q.id), uid, gid]);
+      const gone = await pool.query("UPDATE squad_messages SET deleted_at = NOW() WHERE id = $1 AND user_id = $2 AND group_id = $3 RETURNING id", [Number(q.id), uid, gid]);
+      // Deleting your own photo really removes it, unless it was reported and still needs review.
+      if (gone.rows.length) await pool.query("DELETE FROM squad_message_photos WHERE message_id = $1 AND NOT EXISTS (SELECT 1 FROM content_reports WHERE message_id = $1)", [gone.rows[0].id]);
       return res.json({ ok: true }), true;
     }
+  }
+
+  // ── One chat photo. Same rules as reading the message itself. ──
+  if (path === "/squad/photo" && method === "GET") {
+    const r = await pool.query(
+      `SELECT p.image FROM squad_message_photos p JOIN squad_messages m ON m.id = p.message_id
+        WHERE m.id = $1 AND m.deleted_at IS NULL AND m.hidden = FALSE
+          AND EXISTS (SELECT 1 FROM group_members g WHERE g.group_id = m.group_id AND g.user_id = $2)
+          AND m.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $2)
+          AND NOT EXISTS (SELECT 1 FROM content_reports c WHERE c.message_id = m.id AND c.reporter_id = $2)`,
+      [Number(q.id) || 0, uid],
+    );
+    if (!r.rows.length) return res.status(404).json({ error: "Photo not found" }), true;
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.json({ image: r.rows[0].image }), true;
   }
 
   // ── Report a message or member ──
   if (path === "/squad/report" && method === "POST") {
     const messageId = body.messageId ? Number(body.messageId) : null;
     let reportedUserId = body.userId ? Number(body.userId) : null;
+    let isPhoto = false;
     if (messageId) {
       const m = (await pool.query("SELECT user_id, group_id FROM squad_messages WHERE id = $1", [messageId])).rows[0];
       if (!m || !(await isMember(pool, m.group_id, uid))) return res.status(404).json({ error: "Message not found" }), true;
       reportedUserId = m.user_id;
+      isPhoto = (await pool.query("SELECT 1 FROM squad_message_photos WHERE message_id = $1", [messageId])).rows.length > 0;
     }
     if (!reportedUserId || reportedUserId === uid) return res.status(400).json({ error: "Nothing to report" }), true;
     await pool.query("INSERT INTO content_reports (reporter_id, message_id, reported_user_id, reason) VALUES ($1,$2,$3,$4)",
       [uid, messageId, reportedUserId, String(body.reason || "").slice(0, 300)]);
-    // Two separate reports on the same message hide it for everyone pending review.
+    // Two separate reports hide a message for everyone pending review. A photo is hidden on the first report.
     if (messageId) {
       const n = (await pool.query("SELECT COUNT(DISTINCT reporter_id)::int n FROM content_reports WHERE message_id = $1", [messageId])).rows[0].n;
-      if (n >= 2) await pool.query("UPDATE squad_messages SET hidden = TRUE WHERE id = $1", [messageId]);
+      if (n >= 2 || isPhoto) await pool.query("UPDATE squad_messages SET hidden = TRUE WHERE id = $1", [messageId]);
     }
     // Tell the app owner in their in-app notifications (no email). The message
     // text and the reporter's name are left out on purpose; both stay in content_reports.
@@ -1213,7 +1311,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
       const squad = messageId
         ? (await pool.query("SELECT g.name FROM squad_messages m JOIN groups g ON g.id = m.group_id WHERE m.id = $1", [messageId])).rows[0]?.name
         : null;
-      const message = messageId ? `Report: a message from ${who}${squad ? ` in ${squad}` : ""} was reported.` : `Report: ${who} was reported by a squad member.`;
+      const message = messageId ? `Report: a ${isPhoto ? "photo" : "message"} from ${who}${squad ? ` in ${squad}` : ""} was reported.` : `Report: ${who} was reported by a squad member.`;
       await pool.query(
         "INSERT INTO notifications (recipient_user_id, sender_user_id, type, payload) SELECT id, NULL, 'content_report', $2::jsonb FROM users WHERE lower(email) = $1",
         [OWNER_EMAIL, JSON.stringify({ message })],

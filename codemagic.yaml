@@ -129,10 +129,10 @@ workflows:
           if [ ! -f "$INFO_PLIST" ]; then
             echo "ERROR: $INFO_PLIST not found"; exit 1
           fi
-          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Flexin uses your camera so you can take a profile picture for your account.'" "$INFO_PLIST" 2>/dev/null \
-            || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 'Flexin uses your camera so you can take a profile picture for your account.'" "$INFO_PLIST"
-          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Flexin lets you pick an image from your photo library as your profile picture.'" "$INFO_PLIST" 2>/dev/null \
-            || /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription 'Flexin lets you pick an image from your photo library as your profile picture.'" "$INFO_PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Flexin uses your camera so you can take a profile picture, scan meals, and share photos with your squad.'" "$INFO_PLIST" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 'Flexin uses your camera so you can take a profile picture, scan meals, and share photos with your squad.'" "$INFO_PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Flexin lets you pick photos from your library for your profile, meals, progress, and squad chat.'" "$INFO_PLIST" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription 'Flexin lets you pick photos from your library for your profile, meals, progress, and squad chat.'" "$INFO_PLIST"
           # Capacitor Camera plugin (saveToGallery=true / Photos.add) requires
           # NSPhotoLibraryAddUsageDescription — distinct from the read key above.
           # Without it, the Camera plugin hard-rejects the call and renders a
