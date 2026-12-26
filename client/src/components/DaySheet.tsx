@@ -93,7 +93,7 @@ export function DaySheet({ day, today, customs, onClose, onEditExercises, onLogE
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
           {!isFuture && <button disabled={busy} data-testid={`plan-done-${w.id}`} onClick={() => quickAdd({ key: w.category, name })} style={{ ...small, borderColor: t.accent, color: t.accent }}>Mark it done</button>}
-          {!isFuture && <button onClick={() => { close(); onLogExercisesForDay({ key: w.category, name }, day.date); }} style={small}>Log exercises</button>}
+          {!isFuture && <button onClick={() => { close(); onLogExercisesForDay({ key: w.category, name }, day.date); }} style={small}>Exercises</button>}
           <button disabled={busy} data-testid={`plan-remove-${w.id}`} onClick={() => unplan(w.id)} style={{ ...small, color: t.textMuted }}>Remove</button>
         </div>
       </div>
