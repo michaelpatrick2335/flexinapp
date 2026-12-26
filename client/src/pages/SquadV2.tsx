@@ -1,31 +1,17 @@
-import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import React, { useEffect, useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
-import { api, localDate } from "@/lib/v2";
+import { api } from "@/lib/v2";
+import { markSquadSeen, useSquad, type Post } from "@/lib/squad";
 import { Card, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
-import { SquadFeed, type Post } from "@/components/SquadFeed";
+import { SquadFeed } from "@/components/SquadFeed";
+import { Avatar, PostMenu, PullToRefresh } from "@/components/Social";
 import { SquadChallenge } from "@/components/SquadChallenge";
 
-interface SquadPayload {
-  groups: { id: number; name: string; joinCode: string; memberCount: number }[];
-  active: { id: number; name: string; joinCode: string; memberCount: number } | null;
-  members: { id: number; name: string; avatarUrl: string | null; weekCount: number; lastWorkoutDate: string | null; daysSinceWorkout: number | null; restToday: boolean; isMe: boolean }[];
-  activity: Post[];
-  reminders: { memberId: number; name: string; text: string }[];
-  squadWeekTotal?: number;
-  shareWeightLoss?: boolean;
-  shareProteinGoal?: boolean;
-  blocked?: number[];
-}
-
-export function SquadV2({ toast }: { toast: (m: string) => void }) {
+export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyTo?: Post | null }) {
   const t = useTheme();
-  const today = localDate();
-  const { data, isLoading, refetch } = useQuery<SquadPayload>({
-    queryKey: ["v2-squad", today],
-    queryFn: () => api.get(`/api/squad?date=${today}`),
-    refetchInterval: 20_000,
-  });
+  const { data, isLoading, refetch } = useSquad(20_000);
+  // Looking at the feed clears the "new" dot.
+  useEffect(() => { markSquadSeen(data); }, [data]);
   const [sheet, setSheet] = useState<null | "create" | "join" | "invite">(null);
   const [nameDraft, setNameDraft] = useState("");
   const [codeDraft, setCodeDraft] = useState("");
@@ -49,11 +35,6 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
     try { await api.post("/api/groups/join", { code: codeDraft }); setSheet(null); setCodeDraft(""); toast("You joined the squad"); refetch(); }
     catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
-  async function react(aid: number, icon: string) {
-    if (!data?.active) return;
-    await api.post(`/api/groups/${data.active.id}/activity/${aid}/reactions`, { icon }).catch(() => {});
-    refetch();
-  }
   async function encourage(memberId: number, name: string) {
     try { await api.post("/api/squad/encourage", { memberId }); toast(`Sent encouragement to ${name.split(" ")[0]}`); refetch(); }
     catch (e: any) { toast(e.message); }
@@ -61,17 +42,9 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
   async function setSharing(v: { shareWeightLoss?: boolean; shareProteinGoal?: boolean }) {
     try { await api.patch("/api/squad/sharing", v); refetch(); } catch (e: any) { toast(e.message); }
   }
-  async function blockMember(userId: number, name: string) {
-    try { await api.post("/api/squad/block", { userId }); toast(`Blocked ${name.split(" ")[0]}`); } catch (e: any) { toast(e.message); }
-    setPostMenu(null); refetch();
-  }
   async function unblock(userId: number) {
     await api.del(`/api/squad/block?userId=${userId}`).catch(() => {});
     refetch();
-  }
-  async function reportMember(userId: number) {
-    try { await api.post("/api/squad/report", { userId, reason: "Reported from squad feed" }); toast("Thanks. We'll review it."); } catch (e: any) { toast(e.message); }
-    setPostMenu(null);
   }
   async function share() {
     if (!data?.active) return;
@@ -85,16 +58,16 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
 
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "max(env(safe-area-inset-top), 14px) 14px 120px", color: t.text }}>
+      <PullToRefresh onRefresh={() => refetch()} />
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
-        <div style={{ fontSize: 27, fontWeight: 800 }}>Squad</div>
+        <div style={{ fontSize: 25, fontWeight: 800, letterSpacing: -0.4 }}>Squad</div>
         {data?.active && (
           <button onClick={() => setSheet("invite")} data-testid="squad-invite" style={{ padding: "8px 14px", borderRadius: 12, border: `1.5px solid ${t.accent}`, background: t.accentSoft, color: t.text, fontWeight: 700, cursor: "pointer" }}>Invite</button>
         )}
       </div>
-      <div style={{ fontSize: 14, color: t.textMuted, marginTop: 2 }}>Show up together.</div>
 
       {/* Squad switcher */}
-      <div style={{ display: "flex", gap: 8, overflowX: "auto", marginTop: 14, paddingBottom: 2 }}>
+      <div className="no-bar" style={{ display: "flex", gap: 8, overflowX: "auto", margin: "12px -14px 0", padding: "0 14px 2px" }}>
         {data?.groups.map((g) => {
           const on = g.id === data.active?.id;
           return (
@@ -122,17 +95,16 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
           <SquadFeed
             key={`f${data.active.id}`}
             groupId={data.active.id}
-            myId={me?.id}
             posts={data.activity}
-            avatars={Object.fromEntries(data.members.map((m) => [m.id, m.avatarUrl]))}
+            members={data.members}
+            initialReply={replyTo}
             toast={toast}
-            onReact={react}
             onPostMenu={(p) => setPostMenu({ userId: p.userId, name: p.name })}
             onBlocked={() => refetch()}
           />
 
           {/* Weekly consistency */}
-          <Card>
+          <Card flat>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
               <div style={{ fontSize: 17, fontWeight: 800 }}>This week</div>
               <div style={{ fontSize: 13, color: t.textMuted }}><span style={{ color: t.accent, fontWeight: 700 }}>{data.squadWeekTotal ?? 0}</span> squad workouts</div>
@@ -140,7 +112,7 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
             <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
               {data.members.map((m) => (
                 <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <Avatar t={t} name={m.name} url={m.avatarUrl} />
+                  <Avatar name={m.name} url={m.avatarUrl} size={42} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 15 }}>{m.isMe ? "You" : m.name}</div>
                     <div style={{ fontSize: 12, color: t.textMuted }}>
@@ -164,7 +136,7 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
 
           {/* Accountability reminders */}
           {data.reminders.length > 0 && (
-            <Card>
+            <Card flat>
               <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 8 }}>Check in on your squad</div>
               {data.reminders.map((r) => (
                 <div key={r.memberId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "8px 0" }}>
@@ -176,7 +148,7 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
           )}
 
           {/* Sharing + blocked */}
-          <Card style={{ padding: 14 }}>
+          <Card flat>
             <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
               <span>
                 <div style={{ fontWeight: 700, fontSize: 15 }}>Share weight loss with my squads</div>
@@ -206,14 +178,7 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
         </div>
       )}
 
-      <Sheet open={!!postMenu} onClose={() => setPostMenu(null)} title={postMenu ? postMenu.name : ""}>
-        {postMenu && (
-          <>
-            <button onClick={() => reportMember(postMenu.userId)} style={{ width: "100%", textAlign: "left", padding: "13px 14px", marginBottom: 8, borderRadius: 12, background: t.bgInput, border: `1px solid ${t.border}`, color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 }}>Report {postMenu.name.split(" ")[0]}</button>
-            <button onClick={() => blockMember(postMenu.userId, postMenu.name)} style={{ width: "100%", textAlign: "left", padding: "13px 14px", borderRadius: 12, background: t.bgInput, border: `1px solid ${t.border}`, color: "#ff5a6a", cursor: "pointer", fontWeight: 700, fontSize: 15 }}>Block {postMenu.name.split(" ")[0]}</button>
-          </>
-        )}
-      </Sheet>
+      <PostMenu post={postMenu} onClose={() => setPostMenu(null)} toast={toast} />
       <Sheet open={sheet === "create"} onClose={() => setSheet(null)} title="New squad">
         <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} placeholder="Squad name" maxLength={60} style={inputStyle(t)} data-testid="squad-name-input" />
         {err && <div style={{ color: "#ff5a6a", fontSize: 13, marginTop: 8 }}>{err}</div>}
@@ -235,11 +200,4 @@ export function SquadV2({ toast }: { toast: (m: string) => void }) {
 
 function chip(t: any): React.CSSProperties {
   return { flex: "0 0 auto", padding: "8px 14px", borderRadius: 20, cursor: "pointer", border: `1.5px dashed ${t.borderStrong}`, background: "transparent", color: t.accent, fontWeight: 700, fontSize: 14 };
-}
-function Avatar({ t, name, url }: { t: any; name: string; url: string | null }) {
-  return (
-    <span style={{ width: 38, height: 38, borderRadius: 19, overflow: "hidden", flexShrink: 0, background: t.accentSoft, border: `1.5px solid ${t.accent}`, display: "grid", placeItems: "center", fontWeight: 800, color: t.accent }}>
-      {url ? <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (name[0] || "?").toUpperCase()}
-    </span>
-  );
 }

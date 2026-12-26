@@ -1,33 +1,32 @@
 import React, { useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
+import { tap } from "@/lib/haptics";
 
 export type Tab = "home" | "squad" | "nutrition" | "profile";
 export type PlusAction = "log-workout" | "scan-meal" | "update-weight";
 
 /** Bottom nav: Home, Squad, center +, Nutrition, Profile. The + opens three quick actions. */
-export function AppNav({ active, onTab, onAction }: { active: Tab; onTab: (t: Tab) => void; onAction: (a: PlusAction) => void }) {
+export function AppNav({ active, onTab, onAction, squadDot, name, profilePic }: { active: Tab; onTab: (t: Tab) => void; onAction: (a: PlusAction) => void; squadDot?: boolean; name?: string; profilePic?: string | null }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
-  const item = (tab: Tab, label: string, icon: (c: string) => React.ReactNode) => {
-    const on = active === tab;
-    const c = on ? t.accent : t.textMuted;
-    return (
-      <button
-        onClick={() => onTab(tab)}
-        aria-label={label}
-        data-testid={`nav-${tab}`}
-        style={{ background: "transparent", border: "none", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, color: c, minWidth: 58, padding: "4px 6px" }}
-      >
-        {icon(c)}
-        <span style={{ fontSize: 11, fontWeight: on ? 700 : 500 }}>{label}</span>
-      </button>
-    );
-  };
+  const item = (tab: Tab, label: string, icon: (on: boolean) => React.ReactNode) => (
+    <button
+      onClick={() => { tap(); onTab(tab); }}
+      aria-label={label}
+      aria-current={active === tab ? "page" : undefined}
+      data-testid={`nav-${tab}`}
+      style={{ position: "relative", background: "transparent", border: "none", cursor: "pointer", display: "grid", placeItems: "center", width: 58, height: 48, padding: 0 }}
+    >
+      {icon(active === tab)}
+      {tab === "squad" && squadDot && active !== "squad" && <span data-testid="squad-dot" style={{ position: "absolute", top: 8, right: 11, width: 10, height: 10, borderRadius: 5, background: "#ff3347", border: `1.5px solid ${t.bg}` }} />}
+    </button>
+  );
   return (
     <>
       {open && (
-        <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(4px)" }}>
+        <div data-no-pull className="flx-backdrop" onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(4px)" }}>
           <div
+            className="flx-sheet"
             onClick={(e) => e.stopPropagation()}
             style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: t.bgElevated, borderTop: `1px solid ${t.borderStrong}`, borderRadius: "18px 18px 0 0", padding: "18px 18px max(env(safe-area-inset-bottom), 18px)", maxWidth: 480, margin: "0 auto" }}
           >
@@ -56,48 +55,54 @@ export function AppNav({ active, onTab, onAction }: { active: Tab; onTab: (t: Ta
         </div>
       )}
       <nav
-        style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, paddingBottom: "max(env(safe-area-inset-bottom), 8px)", paddingTop: 6, background: t.bg, borderTop: `1px solid ${t.border}` }}
+        style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, paddingBottom: "max(env(safe-area-inset-bottom), 4px)", background: t.bg, borderTop: `1px solid ${t.border}` }}
       >
-        <div style={{ maxWidth: 480, margin: "0 auto", padding: "0 10px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          {item("home", "Home", (c) => <HomeIcon color={c} />)}
-          {item("squad", "Squad", (c) => <SquadIcon color={c} />)}
+        <div style={{ maxWidth: 480, margin: "0 auto", padding: "0 8px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          {item("home", "Home", (on) => <HomeIcon color={t.text} size={27} filled={on} />)}
+          {item("squad", "Squad", (on) => <SquadIcon color={t.text} size={28} filled={on} />)}
           <button
             aria-label="Quick add"
             data-testid="nav-plus"
-            onClick={() => setOpen(true)}
-            style={{ width: 58, height: 58, borderRadius: 29, border: "none", marginTop: -22, cursor: "pointer", background: `linear-gradient(135deg, ${t.gradientFrom}, ${t.gradientTo})`, boxShadow: "0 2px 6px rgba(0,0,0,0.22)", display: "grid", placeItems: "center" }}
+            onClick={() => { tap(); setOpen(true); }}
+            style={{ width: 48, height: 34, padding: 0, borderRadius: 11, border: "none", cursor: "pointer", background: `linear-gradient(135deg, ${t.gradientFrom}, ${t.gradientTo})`, display: "grid", placeItems: "center" }}
           >
-            <svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke={t.accentText} strokeWidth="2.4" strokeLinecap="round" /></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke={t.accentText} strokeWidth="2.8" strokeLinecap="round" /></svg>
           </button>
-          {item("nutrition", "Nutrition", (c) => <ForkIcon color={c} />)}
-          {item("profile", "Profile", (c) => <ProfileIcon color={c} />)}
+          {item("nutrition", "Nutrition", (on) => <ForkIcon color={t.text} size={27} filled={on} />)}
+          {item("profile", "Profile", (on) => (
+            <span style={{ width: 28, height: 28, boxSizing: "content-box", borderRadius: "50%", padding: 1.5, border: `2px solid ${on ? t.text : "transparent"}`, display: "grid", placeItems: "center" }}>
+              {profilePic
+                ? <img src={profilePic} alt="" style={{ width: 28, height: 28, borderRadius: 14, objectFit: "cover" }} />
+                : <span style={{ width: 28, height: 28, borderRadius: 14, background: t.accentSoft, color: t.text, fontWeight: 800, fontSize: 13, display: "grid", placeItems: "center" }}>{(name || "F")[0].toUpperCase()}</span>}
+            </span>
+          ))}
         </div>
       </nav>
     </>
   );
 }
 
-export function HomeIcon({ color, size = 22 }: { color: string; size?: number }) {
+export function HomeIcon({ color, size = 22, filled }: { color: string; size?: number; filled?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-9.5z" stroke={color} strokeWidth="1.7" strokeLinejoin="round" />
+      <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-9.5z" fill={filled ? color : "none"} stroke={color} strokeWidth="1.7" strokeLinejoin="round" />
     </svg>
   );
 }
-export function SquadIcon({ color, size = 22 }: { color: string; size?: number }) {
+export function SquadIcon({ color, size = 22, filled }: { color: string; size?: number; filled?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <circle cx="12" cy="8" r="3" stroke={color} strokeWidth="1.6" />
-      <circle cx="5.5" cy="10" r="2.2" stroke={color} strokeWidth="1.5" />
-      <circle cx="18.5" cy="10" r="2.2" stroke={color} strokeWidth="1.5" />
-      <path d="M6.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M1.5 18c0-2 1.6-3.5 4-3.5M22.5 18c0-2-1.6-3.5-4-3.5" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="12" cy="8" r="3" fill={filled ? color : "none"} stroke={color} strokeWidth="1.6" />
+      <circle cx="5.5" cy="10" r="2.2" fill={filled ? color : "none"} stroke={color} strokeWidth="1.5" />
+      <circle cx="18.5" cy="10" r="2.2" fill={filled ? color : "none"} stroke={color} strokeWidth="1.5" />
+      <path d="M6.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M1.5 18c0-2 1.6-3.5 4-3.5M22.5 18c0-2-1.6-3.5-4-3.5" stroke={color} fill={filled ? color : "none"} strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
-export function ForkIcon({ color, size = 22 }: { color: string; size?: number }) {
+export function ForkIcon({ color, size = 22, filled }: { color: string; size?: number; filled?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M16.5 3c-2 0-3 2.5-3 6s1.5 4 3 4v8M16.5 3v18" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M16.5 3c-2 0-3 2.5-3 6s1.5 4 3 4v8M16.5 3v18" stroke={color} strokeWidth={filled ? 2.7 : 1.6} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -127,7 +132,7 @@ export function BellIcon({ color, size = 22 }: { color: string; size?: number })
 }
 
 /** Shared card container matching the new Home look. */
-export function Card({ children, style, glow }: { children: React.ReactNode; style?: React.CSSProperties; glow?: boolean }) {
+export function Card({ children, style, glow, flat }: { children: React.ReactNode; style?: React.CSSProperties; glow?: boolean; /** Full-width section with a hairline on top instead of a box. */ flat?: boolean }) {
   const t = useTheme();
   return (
     <div
@@ -138,6 +143,7 @@ export function Card({ children, style, glow }: { children: React.ReactNode; sty
         padding: 16,
         boxShadow: t.name === "pink" ? "0 1px 2px rgba(26,10,20,0.05)" : "none",
         ...style,
+        ...(flat ? { background: "transparent", border: "none", borderTop: `1px solid ${t.border}`, borderRadius: 0, boxShadow: "none", margin: "0 -14px", padding: "16px 14px" } : {}),
       }}
     >
       {children}
@@ -150,8 +156,9 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   const t = useTheme();
   if (!open) return null;
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 70, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+    <div data-no-pull className="flx-backdrop" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 70, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
       <div
+        className="flx-sheet"
         onClick={(e) => e.stopPropagation()}
         style={{ width: "100%", maxWidth: 480, maxHeight: "88vh", overflowY: "auto", background: t.bgElevated, color: t.text, borderTop: `1px solid ${t.borderStrong}`, borderRadius: "18px 18px 0 0", padding: "16px 18px max(env(safe-area-inset-bottom), 20px)" }}
       >

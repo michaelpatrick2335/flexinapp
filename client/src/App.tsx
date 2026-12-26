@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Switch, Route, Router } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import { useQuery } from "@tanstack/react-query";
@@ -31,6 +31,7 @@ import { SquadV2 } from "@/pages/SquadV2";
 import { WeightSheet, PhotoCheckinSheet } from "@/components/Checkins";
 import { ProfileSections } from "@/components/ProfileSections";
 import { api, homeKey, localDate, daysAgoLabel, WORKOUT_TYPES, type DayInfo, type HomePayload } from "@/lib/v2";
+import { squadUnseen, useSquad, type Post } from "@/lib/squad";
 import type { User } from "@shared/schema";
 
 const IS_IOS = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios";
@@ -371,13 +372,39 @@ function AuthenticatedShell() {
   // Weekly check-in prompts (weight, then photo) — once per app session.
   const [promptedThisSession, setPrompted] = useState(false);
   useEffect(() => {
-    if (promptedThisSession || !home.data) return;
+    // Wait for live data: the saved copy shown at launch may be out of date.
+    if (promptedThisSession || !home.data || !home.isFetchedAfterMount) return;
     setPrompted(true);
     if (home.data.checkin.weightDue) setWeightOpen("weekly");
     else if (home.data.checkin.photoDue) setPhotoOpen(true);
-  }, [home.data, promptedThisSession]);
+  }, [home.data, home.isFetchedAfterMount, promptedThisSession]);
 
-  const goTab = (tab: Tab) => { setScreen({ name: "tab", tab }); window.scrollTo(0, 0); };
+  const squad = useSquad();
+  const prs = useQuery<{ prs: unknown[] }>({ queryKey: ["v2-prs"], queryFn: () => api.get("/api/prs"), enabled: screen.name === "tab" && screen.tab === "profile" });
+  const [replyTo, setReplyTo] = useState<Post | null>(null);
+
+  // Coming back to the app: bring Home and Squad up to date.
+  const freshen = () => queryClient.invalidateQueries({ predicate: (q) => ["v2-home", "v2-squad", "v2-week", "/api/notifications"].includes(String(q.queryKey[0])) });
+  useEffect(() => {
+    let left = 0;
+    const onVis = () => { if (document.hidden) left = Date.now(); else if (left && Date.now() - left > 10_000) freshen(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  // Each tab remembers where you were. Tapping the tab you're on goes back to the top and refreshes.
+  const scrolls = useRef<Partial<Record<Tab, number>>>({});
+  const goTab = (tab: Tab) => {
+    if (screen.name === "tab" && screen.tab === tab) { window.scrollTo({ top: 0, behavior: "smooth" }); freshen(); return; }
+    if (screen.name === "tab") scrolls.current[screen.tab] = window.scrollY;
+    setReplyTo(null);
+    setScreen({ name: "tab", tab });
+  };
+  useLayoutEffect(() => {
+    const top = screen.name === "tab" && !replyTo ? scrolls.current[screen.tab] || 0 : 0;
+    window.scrollTo({ top, behavior: "instant" as ScrollBehavior });
+  }, [screen.name, screen.name === "tab" ? screen.tab : ""]);
+  const reply = (p: Post) => { goTab("squad"); setReplyTo(p); };
   const currentTab: Tab = screen.name === "tab" ? screen.tab : screen.name === "log-exercises" ? screen.back : "profile";
   const todaysWorkoutFor = (key: string) => home.data?.week.days.find((d) => d.date === today)?.workouts.find((w) => w.category === key) || null;
 
@@ -429,7 +456,7 @@ function AuthenticatedShell() {
     showNav = false;
     body = <Disclaimers onBack={() => goTab("profile")} />;
   } else if (screen.tab === "squad") {
-    body = <SquadV2 toast={toast} />;
+    body = <SquadV2 toast={toast} replyTo={replyTo} />;
   } else if (screen.tab === "nutrition") {
     body = <Nutrition toast={toast} />;
   } else if (screen.tab === "profile") {
@@ -437,6 +464,7 @@ function AuthenticatedShell() {
       <div style={{ paddingBottom: 100 }}>
         <Profile
           hideNav
+          stats={[{ label: "this week", value: home.data?.week.count ?? 0 }, { label: "PRs", value: prs.data?.prs.length ?? 0 }, { label: "squads", value: squad.data?.groups.length ?? 0 }]}
           onBack={() => goTab("home")}
           onOpenFeed={() => goTab("home")}
           onOpenSquad={() => goTab("squad")}
@@ -471,7 +499,10 @@ function AuthenticatedShell() {
         onUpdateWeight={() => setWeightOpen("manual")}
         onScanMeal={() => scanner.open()}
         onOpenNutrition={() => goTab("nutrition")}
-        onOpenProfile={() => goTab("profile")}
+        onOpenSquad={() => goTab("squad")}
+        onReply={reply}
+        onLog={() => setTypePicker(true)}
+        toast={toast}
         onOpenDay={(d) => setOpenDay(d)}
         onOpenCalendar={() => setCalendarOpen(true)}
       />
@@ -489,6 +520,9 @@ function AuthenticatedShell() {
       {showNav && (
         <AppNav
           active={currentTab}
+          squadDot={squadUnseen(squad.data)}
+          name={home.data?.user.name}
+          profilePic={home.data?.user.profilePic}
           onTab={goTab}
           onAction={(a) => {
             if (a === "log-workout") setTypePicker(true);

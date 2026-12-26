@@ -519,7 +519,16 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
           : `${m.name.split(" ")[0]} hasn't logged a workout in ${m.daysSinceWorkout} days.`,
     }));
   const active = groups.find((g: any) => g.id === activeId);
+  // Newest message from someone else, for the "new" dot on the Squad tab.
+  const lastMessageAt = (
+    await pool.query(
+      `SELECT MAX(created_at) AS at FROM squad_messages WHERE group_id = $1 AND user_id <> $2 AND deleted_at IS NULL AND NOT hidden
+          AND user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $2)`,
+      [activeId, uid],
+    )
+  ).rows[0]?.at || null;
   return {
+    lastMessageAt,
     groups: groups.map((g: any) => ({ id: g.id, name: g.name, joinCode: g.join_code, memberCount: g.member_count })),
     active: { id: active.id, name: active.name, joinCode: active.join_code, memberCount: active.member_count },
     members,

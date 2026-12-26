@@ -103,6 +103,8 @@ interface ProfileProps {
   extraSections?: React.ReactNode;
   /** v2: the shell renders the shared bottom nav. */
   hideNav?: boolean;
+  /** v2: headline numbers beside the photo. */
+  stats?: { label: string; value: number }[];
   onLogOut: () => void;
 }
 
@@ -117,6 +119,7 @@ export function Profile({
   onUpdateWeight,
   extraSections,
   hideNav,
+  stats = [],
   onLogOut,
 }: ProfileProps) {
   const t = useTheme();
@@ -279,29 +282,13 @@ export function Profile({
   return (
     <div style={{ minHeight: "100vh", background: t.bg, color: t.text, paddingBottom: 110, overflowX: "hidden" }}>
 
-      {/* ═════════════════════ HEADER ═════════════════════ */}
-      <div style={{ paddingTop: "max(env(safe-area-inset-top), 14px)", padding: "14px 18px 0" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <Logo width={44} />
-        </div>
-
-        <h1 style={{
-          margin: "18px 0 0", fontSize: 34, lineHeight: 1.05, fontWeight: 800,
-          color: t.text, letterSpacing: -0.5,
-        }}>
-          Profile
-        </h1>
+      {/* Header: photo on the left, numbers on the right */}
+      <div style={{ padding: "max(env(safe-area-inset-top), 14px) 18px 0", fontSize: 23, fontWeight: 800, letterSpacing: -0.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {user.name}
       </div>
-
-      {/* ═════════════════════ AVATAR + NAME + STATUS ═════════════════════ */}
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "28px 18px 8px" }}>
-        <div style={{ position: "relative", width: 168, height: 168 }}>
-          {/* Glowing ring */}
-          <div style={{
-            position: "absolute", inset: 0,
-            borderRadius: 84,
-            border: `2px solid ${t.accent}`,
-          }} />
+      <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "16px 18px 0" }}>
+        <div style={{ position: "relative", width: 92, height: 92, flexShrink: 0 }}>
+          <div style={{ position: "absolute", inset: 0, borderRadius: 46, border: `2px solid ${t.accent}` }} />
           {/* Avatar circle — tap to view full screen */}
           <div
             onClick={() => {
@@ -310,8 +297,8 @@ export function Profile({
               }
             }}
             style={{
-              position: "absolute", inset: 6,
-              borderRadius: 78,
+              position: "absolute", inset: 5,
+              borderRadius: 41,
               background: (user.profilePicUrl || user.avatarUrl) ? "transparent" : avatarBg,
               display: "grid", placeItems: "center",
               overflow: "hidden",
@@ -327,7 +314,7 @@ export function Profile({
               />
             ) : (
               <span style={{
-                fontSize: 78, fontWeight: 800, color: t.accent,
+                fontSize: 38, fontWeight: 800, color: t.accent,
                 lineHeight: 1, letterSpacing: -2,
               }}>{initial}</span>
             )}
@@ -350,8 +337,8 @@ export function Profile({
             onClick={openPhotoPicker}
             disabled={uploadingAvatar}
             style={{
-              position: "absolute", right: 6, bottom: 6,
-              width: 44, height: 44, borderRadius: 22,
+              position: "absolute", right: -4, bottom: -4,
+              width: 34, height: 34, padding: 0, borderRadius: 17,
               background: t.bgElevated,
               border: `2px solid ${t.accent}`,
               display: "grid", placeItems: "center",
@@ -364,7 +351,7 @@ export function Profile({
           {/* Uploading overlay */}
           {uploadingAvatar && (
             <div style={{
-              position: "absolute", inset: 6, borderRadius: 78,
+              position: "absolute", inset: 5, borderRadius: 41,
               background: "rgba(0,0,0,0.55)",
               display: "grid", placeItems: "center",
               color: t.text, fontSize: 12, fontWeight: 700,
@@ -372,18 +359,25 @@ export function Profile({
           )}
         </div>
 
-        <div style={{ marginTop: 18, fontSize: 32, fontWeight: 800, color: t.text, letterSpacing: -0.5 }}>
-          {user.name}
+        <div style={{ flex: 1, display: "flex", justifyContent: "space-around" }}>
+          {stats.map((x) => (
+            <div key={x.label} style={{ textAlign: "center" }}>
+              <div style={{ fontSize: 21, fontWeight: 800, lineHeight: 1.2 }}>{x.value}</div>
+              <div style={{ fontSize: 13, color: t.textMuted }}>{x.label}</div>
+            </div>
+          ))}
         </div>
-
-        {user.isPremium && (
-          <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8, color: t.accent, fontWeight: 700, fontSize: 16 }}>
-            <CrownIcon color={t.accent} />
-            <span>Premium Member</span>
-            <BoltIcon color={t.accent} />
-          </div>
-        )}
-
+      </div>
+      {avatarError && <div style={{ padding: "10px 18px 0", fontSize: 13, color: "#ff5a6a" }}>{avatarError}</div>}
+      {user.isPremium && (
+        <div style={{ padding: "12px 18px 0", display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 14 }}>
+          <CrownIcon color={t.accent} /> Premium member
+        </div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, padding: "14px 18px 0" }}>
+        {([["Edit name", () => openEdit("name", "Name", user.name, "text")], ["Change photo", openPhotoPicker]] as [string, () => void][]).map(([label, fn]) => (
+          <button key={label} onClick={fn} style={{ padding: "10px 8px", borderRadius: 10, border: "none", background: t.name === "pink" ? "#f3ecef" : "#1b2236", color: t.text, fontSize: 14, fontWeight: 700, cursor: "pointer" }}>{label}</button>
+        ))}
       </div>
 
       {/* ═════════════════════ EMAIL CARD ═════════════════════ */}

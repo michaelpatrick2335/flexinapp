@@ -4,6 +4,8 @@ import { useTheme } from "@/lib/ThemeProvider";
 import { api, homeKey, localDate, addDays, mondayOf, daysAgoLabel, prettyDate, typeName, WORKOUT_TYPES, type DayInfo, type HomePayload, type WeekPayload } from "@/lib/v2";
 import { Card, BellIcon, CameraIcon, Sheet } from "@/components/AppNav";
 import { Logo } from "@/components/Logo";
+import { ChatIcon, PostCard, PostMenu, PullToRefresh, StoryRow } from "@/components/Social";
+import { squadUnseen, useSquad, type Post } from "@/lib/squad";
 
 export interface HomeV2Props {
   onPickWorkout: (key: string, name: string) => void;
@@ -11,7 +13,12 @@ export interface HomeV2Props {
   onUpdateWeight: () => void;
   onScanMeal: () => void;
   onOpenNutrition: () => void;
-  onOpenProfile: () => void;
+  onOpenSquad: () => void;
+  /** Reply to a squad post: opens Squad with the reply ready to type. */
+  onReply: (p: Post) => void;
+  /** Opens the "What are you training?" picker. */
+  onLog: () => void;
+  toast: (m: string) => void;
   /** Tap a day in the week strip to edit what was logged that day. */
   onOpenDay?: (day: DayInfo) => void;
   /** Tap "Your Week" to open the month calendar. */
@@ -36,7 +43,9 @@ export function HomeV2(p: HomeV2Props) {
     queryFn: () => api.get(`/api/notifications`),
     staleTime: 60_000,
   });
+  const squad = useSquad();
   const [bellOpen, setBellOpen] = useState(false);
+  const [postMenu, setPostMenu] = useState<Post | null>(null);
 
   // Previous-week browsing
   const [weekOffset, setWeekOffset] = useState(0);
@@ -50,7 +59,6 @@ export function HomeV2(p: HomeV2Props) {
   const week = weekOffset === 0 ? data?.week : pastWeek.data;
 
   const firstName = (data?.user.name || "").split(" ")[0];
-  const pink = t.name === "pink";
 
   if (error && !data) {
     return (
@@ -63,31 +71,28 @@ export function HomeV2(p: HomeV2Props) {
   }
 
   return (
-    <div style={{ maxWidth: 480, margin: "0 auto", padding: "max(env(safe-area-inset-top), 14px) 14px 120px", color: t.text }}>
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: 4 }}>
-        <Logo width={68} />
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <button aria-label="Notifications" data-testid="home-bell" onClick={() => setBellOpen(true)} style={{ position: "relative", background: "transparent", border: "none", cursor: "pointer", padding: 4 }}>
-            <BellIcon color={t.text} size={25} />
-            {(notif.data?.unreadCount || 0) > 0 && (
-              <span style={{ position: "absolute", top: 2, right: 2, width: 10, height: 10, borderRadius: 5, background: t.accent }} />
-            )}
+    <div style={{ maxWidth: 480, margin: "0 auto", padding: "0 14px 100px", color: t.text }}>
+      <PullToRefresh onRefresh={() => Promise.all([refetch(), squad.refetch(), notif.refetch()])} />
+      {/* Header: stays put while the page scrolls */}
+      <div style={{ position: "sticky", top: 0, zIndex: 20, margin: "0 -14px", padding: "max(env(safe-area-inset-top), 8px) 14px 4px", background: t.bg, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <span style={{ marginLeft: -11, display: "flex" }}><Logo width={88} /></span>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <button aria-label="Notifications" data-testid="home-bell" onClick={() => setBellOpen(true)} style={headBtn}>
+            <BellIcon color={t.text} size={27} />
+            {(notif.data?.unreadCount || 0) > 0 && <span style={dot(t)} />}
           </button>
-          <button aria-label="Profile" onClick={p.onOpenProfile} style={{ width: 46, height: 46, borderRadius: 23, padding: 0, overflow: "hidden", cursor: "pointer", border: `2px solid ${t.accent}`, background: t.bgInput, display: "grid", placeItems: "center" }}>
-            {data?.user.profilePic ? (
-              <img src={data.user.profilePic} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            ) : (
-              <span style={{ fontWeight: 800, color: t.accent, fontSize: 18 }}>{(firstName[0] || "F").toUpperCase()}</span>
-            )}
+          <button aria-label="Squad chat" data-testid="home-chat" onClick={p.onOpenSquad} style={headBtn}>
+            <ChatIcon color={t.text} size={27} />
+            {squadUnseen(squad.data) && <span style={dot(t)} />}
           </button>
         </div>
       </div>
-      <div style={{ marginTop: 10 }}>
-        <div style={{ fontSize: 27, fontWeight: 800, letterSpacing: -0.3 }} data-testid="home-greeting">
+      <StoryRow squad={squad.data} myName={data?.user.name || ""} myPic={data?.user.profilePic} onLog={p.onLog} onOpenSquad={p.onOpenSquad} onReply={p.onReply} />
+      <div style={{ margin: "0 -14px", padding: "14px 14px 12px", borderTop: `1px solid ${t.border}` }}>
+        <div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.3 }} data-testid="home-greeting">
           {greeting()}{firstName ? `, ${firstName}` : ""}.
         </div>
-        <div style={{ fontSize: 16, color: t.textMuted, marginTop: 2 }}>
+        <div style={{ fontSize: 14, color: t.textMuted, marginTop: 1 }}>
           {new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
         </div>
       </div>
@@ -99,11 +104,11 @@ export function HomeV2(p: HomeV2Props) {
           ))}
         </div>
       ) : (
-        <div style={{ display: "grid", gap: 12, marginTop: 16 }}>
+        <div>
           <WeightCard data={data} onUpdate={p.onUpdateWeight} />
 
           {/* Your Week */}
-          <Card style={{ padding: "14px 12px" }}>
+          <Card flat>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, padding: "0 2px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <button aria-label="Previous week" data-testid="week-prev" onClick={() => setWeekOffset((o) => o - 1)} style={arrowBtn(t)}>‹</button>
@@ -149,7 +154,7 @@ export function HomeV2(p: HomeV2Props) {
           </Card>
 
           {/* Today's workout */}
-          <Card style={{ padding: "14px 12px" }}>
+          <Card flat>
             <div style={{ fontSize: 19, fontWeight: 800, marginBottom: 10, padding: "0 2px" }}>What are we training today?</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               {WORKOUT_TYPES.map((w) => {
@@ -185,9 +190,33 @@ export function HomeV2(p: HomeV2Props) {
 
           {/* Protein */}
           <ProteinCard data={data} onScan={p.onScanMeal} onOpen={p.onOpenNutrition} />
+
+          {/* Squad posts */}
+          <div data-testid="home-feed" style={{ margin: "0 -14px", borderTop: `1px solid ${t.border}` }}>
+            {squad.data && !squad.data.activity.length ? (
+              <div style={{ textAlign: "center", padding: "34px 24px" }}>
+                <div style={{ fontSize: 19, fontWeight: 800 }}>{squad.data.active ? "No squad posts yet" : "Train with your people"}</div>
+                <div style={{ fontSize: 14, color: t.textMuted, lineHeight: 1.5, margin: "6px 0 16px" }}>{squad.data.active ? "Log a workout and it shows up here for your squad." : "Start a squad and your friends' workouts and PRs show up right here."}</div>
+                <button onClick={squad.data.active ? p.onLog : p.onOpenSquad} style={{ padding: "11px 22px", borderRadius: 12, border: "none", background: t.accent, color: t.accentText, fontWeight: 800, fontSize: 15, cursor: "pointer" }}>{squad.data.active ? "Log a workout" : "Start a squad"}</button>
+              </div>
+            ) : squad.data && (
+              <>
+                {squad.data.activity.slice(0, 15).map((a, i) => (
+                  <div key={a.id} style={{ borderTop: i ? `1px solid ${t.border}` : "none" }}>
+                    <PostCard post={a} members={squad.data!.members} onReply={() => p.onReply(a)} onMenu={() => setPostMenu(a)} />
+                  </div>
+                ))}
+                <div style={{ textAlign: "center", padding: "26px 20px 10px", borderTop: `1px solid ${t.border}` }}>
+                  <div style={{ fontSize: 16, fontWeight: 800 }}>You're all caught up</div>
+                  <button onClick={p.onOpenSquad} style={{ marginTop: 4, padding: 8, background: "transparent", border: "none", color: t.name === "pink" ? t.accent : "#6f9bff", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Open squad chat</button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
 
+      <PostMenu post={postMenu} onClose={() => setPostMenu(null)} toast={p.toast} />
       <Sheet open={bellOpen} onClose={() => { setBellOpen(false); if ((notif.data?.unreadCount || 0) > 0) api.post("/api/notifications/mark-read").then(() => notif.refetch()).catch(() => {}); }} title="Notifications">
         {!notif.data?.items?.length ? (
           <div style={{ color: t.textMuted, fontSize: 14, padding: "10px 0 20px" }}>You're all caught up.</div>
@@ -206,6 +235,8 @@ export function HomeV2(p: HomeV2Props) {
   );
 }
 
+const headBtn: React.CSSProperties = { position: "relative", width: 44, height: 44, padding: 0, display: "grid", placeItems: "center", background: "transparent", border: "none", cursor: "pointer" };
+const dot = (t: any): React.CSSProperties => ({ position: "absolute", top: 8, right: 8, width: 11, height: 11, borderRadius: 6, background: "#ff3347", border: `1.5px solid ${t.bg}` });
 function arrowBtn(t: any): React.CSSProperties {
   return { background: "transparent", border: "none", color: t.textMuted, fontSize: 22, cursor: "pointer", padding: "0 4px", lineHeight: 1 };
 }
@@ -231,7 +262,7 @@ function WeightCard({ data, onUpdate }: { data: HomePayload; onUpdate: () => voi
   }, [pts]);
   const ch = w.change;
   return (
-    <Card style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 12px 14px 16px" }}>
+    <Card flat style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 12px 14px 16px" }}>
       <div style={{ flex: "0 1 auto", minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 700 }}>Current Weight</div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 5, marginTop: 2 }} data-testid="home-weight">
@@ -263,7 +294,7 @@ function ProteinCard({ data, onScan, onOpen }: { data: HomePayload; onScan: () =
   const n = data.nutrition;
   const pct = n.proteinGoal ? Math.min(100, Math.round((n.protein / n.proteinGoal) * 100)) : 0;
   return (
-    <Card style={{ display: "flex", gap: 12, alignItems: "stretch", flexWrap: "wrap" }}>
+    <Card flat style={{ display: "flex", gap: 12, alignItems: "stretch", flexWrap: "wrap" }}>
       <div onClick={onOpen} style={{ flex: "1 1 170px", cursor: "pointer", minWidth: 0 }}>
         <div style={{ fontSize: 16, fontWeight: 700 }}>Today's Protein</div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginTop: 2 }} data-testid="home-protein">

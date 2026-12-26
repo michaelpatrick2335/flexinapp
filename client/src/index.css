@@ -278,3 +278,29 @@
   0%   { background-position: 0% 50%; }
   100% { background-position: 300% 50%; }
 }
+
+/* ============================================================
+   Motion: sheets slide up, taps press in, reactions pop
+   ============================================================ */
+button { transition: transform 0.1s ease; }
+button:active:not(:disabled) { transform: scale(0.96); }
+.no-bar { scrollbar-width: none; }
+.no-bar::-webkit-scrollbar { display: none; }
+@keyframes flx-up { from { transform: translateY(100%); } }
+@keyframes flx-fade { from { opacity: 0; } }
+@keyframes flx-story { from { transform: scale(0.92); opacity: 0; } }
+@keyframes flx-bar { from { width: 0; } to { width: 100%; } }
+@keyframes flx-spin { to { transform: rotate(360deg); } }
+@keyframes flx-pop { 0% { transform: scale(0.3); opacity: 0; } 25% { transform: scale(1.2); opacity: 1; } 40%, 70% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.1); opacity: 0; } }
+@keyframes flx-pop-in { 0% { transform: scale(0.6); } 55% { transform: scale(1.25); } }
+.flx-sheet { animation: flx-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.flx-backdrop { animation: flx-fade 0.18s ease; }
+.flx-story { animation: flx-story 0.2s ease-out; }
+.flx-story-bar { display: block; height: 100%; background: #fff; animation: flx-bar 5s linear forwards; }
+.flx-spin { animation: flx-spin 0.7s linear infinite; }
+.flx-pop { position: absolute; inset: 0; display: grid; place-items: center; font-size: 88px; pointer-events: none; animation: flx-pop 0.85s ease-out forwards; }
+.flx-pop-in { display: inline-block; animation: flx-pop-in 0.28s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .flx-sheet, .flx-backdrop, .flx-story, .flx-pop-in { animation: none; }
+  button:active:not(:disabled) { transform: none; }
+}

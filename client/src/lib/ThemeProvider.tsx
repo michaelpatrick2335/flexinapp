@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { queryClient } from "./queryClient";
 import { BLUE_THEME, applyThemeToDocument, themeFor, type Sex, type Theme, type ThemeName } from "./theme";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -40,7 +41,12 @@ const LS_ONBOARDED = "flexin_onboarding_complete";
 // On every fresh launch we boot blue so a previous pink session never
 // bleeds into a fresh login screen for a different user.
 function readInitial(): Theme {
-  return BLUE_THEME;
+  // Already signed in (saved copy restored in main.tsx): open in their own
+  // colors instead of flashing blue first.
+  const u = queryClient.getQueryData<any>(["/api/user"]);
+  const theme = u ? themeFor(u.sex ?? "unspecified", u.themeOverride ?? null) : BLUE_THEME;
+  applyThemeToDocument(theme);
+  return theme;
 }
 
 // Public helper so App.tsx can force the login flow back to blue when the

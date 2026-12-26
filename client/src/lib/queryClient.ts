@@ -10,6 +10,7 @@ export const API_BASE = BUILD_API_BASE && BUILD_API_BASE.length > 0
 
 // Store current user email — persisted to localStorage so user stays logged in
 const STORAGE_KEY = "flexin_user_email";
+export const CACHE_KEY = "flexin_cache";
 let _userEmail: string = (() => {
   try { return localStorage.getItem(STORAGE_KEY) || ""; } catch { return ""; }
 })();
@@ -47,6 +48,7 @@ export function clearUserEmail() {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LOGIN_AT_KEY);
     localStorage.removeItem("flexin_picked_experience");
+    localStorage.removeItem(CACHE_KEY);
   } catch {}
 }
 

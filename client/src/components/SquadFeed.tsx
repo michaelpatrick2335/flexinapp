@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
 import { api } from "@/lib/v2";
 import { Sheet } from "@/components/AppNav";
+import { PostCard } from "@/components/Social";
+import type { Member, Post } from "@/lib/squad";
 
 // One squad feed: workouts, PRs and goals sit in the same timeline as chat, and
 // any post can be replied to. Only members of this squad can read or send. Every message from someone else can be reported, and members
@@ -11,11 +13,7 @@ import { Sheet } from "@/components/AppNav";
 export const CHAT_ICONS = ["💪", "🔥", "👏", "🏆", "⚡", "🙌", "😤", "❤️"];
 
 interface Msg { id: number; userId: number; name: string; body: string; icon: string | null; avatarUrl: string | null; createdAt: string; isMe: boolean; replyTo?: string | null }
-export interface Post { id: number; userId: number; name: string; type: string; text: string; createdAt: string; reactions: { icon: string; userId: number }[] }
 type Row = { at: number; key: string; msg?: Msg; post?: Post };
-
-const REACTIONS = ["💪", "🔥", "👏"];
-const POST_LABEL: Record<string, string> = { pr: "PR", challenge_started: "Challenge", protein_goal: "Protein" };
 
 function time(iso: string) {
   const d = new Date(iso);
@@ -24,9 +22,9 @@ function time(iso: string) {
   return same ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-export function SquadFeed({ groupId, myId, posts, avatars, toast, onReact, onPostMenu, onBlocked }: {
-  groupId: number; myId?: number; posts: Post[]; avatars: Record<number, string | null>; toast: (m: string) => void;
-  onReact: (postId: number, icon: string) => void; onPostMenu: (p: Post) => void; onBlocked: () => void;
+export function SquadFeed({ groupId, posts, members, initialReply, toast, onPostMenu, onBlocked }: {
+  groupId: number; posts: Post[]; members: Member[]; initialReply?: Post | null; toast: (m: string) => void;
+  onPostMenu: (p: Post) => void; onBlocked: () => void;
 }) {
   const t = useTheme();
   const { data, refetch } = useQuery<{ messages: Msg[] }>({
@@ -38,8 +36,10 @@ export function SquadFeed({ groupId, myId, posts, avatars, toast, onReact, onPos
   const [sending, setSending] = useState(false);
   const [menu, setMenu] = useState<Msg | null>(null);
   const [reporting, setReporting] = useState(false);
-  const [replyTo, setReplyTo] = useState<Post | null>(null);
+  const [replyTo, setReplyTo] = useState<Post | null>(initialReply || null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Came here from a "Reply" on Home: go straight to typing.
+  useEffect(() => { if (initialReply) inputRef.current?.focus(); }, []);
   const msgs = data?.messages || [];
   const rows: Row[] = [
     ...posts.map((post) => ({ at: new Date(post.createdAt).getTime(), key: `p${post.id}`, post })),
@@ -89,42 +89,17 @@ export function SquadFeed({ groupId, myId, posts, avatars, toast, onReact, onPos
       <div
         ref={listRef}
         onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}
-        style={{ background: t.bgElevated, border: `1px solid ${t.border}`, borderRadius: 14, padding: 12, minHeight: 160, maxHeight: "min(50vh, 440px)", overflowY: "auto", display: "flex", flexDirection: "column", gap: 12 }}
+        data-no-pull
+        style={{ margin: "0 -14px", borderBottom: `1px solid ${t.border}`, padding: "4px 14px 14px", minHeight: 160, maxHeight: "min(56vh, 540px)", overflowY: "auto", display: "flex", flexDirection: "column", gap: 12 }}
         data-testid="squad-feed"
       >
         {!rows.length && <div style={{ color: t.textMuted, fontSize: 14, lineHeight: 1.5, textAlign: "center", margin: "auto", padding: "0 10px" }}>Nothing here yet. Workouts, PRs and protein goals show up here, and you can all chat about them.</div>}
         {rows.map((row, i) => {
           if (row.post) {
             const a = row.post;
-            const big = a.type === "pr" || a.type === "challenge_won";
             return (
-              <div key={row.key} data-testid={`post-${a.id}`} style={{ flexShrink: 0, border: `1px solid ${big ? t.accent : t.border}`, background: t.accentSoft, borderRadius: 12, padding: "10px 12px" }}>
-                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                  <span style={{ width: 34, height: 34, borderRadius: 17, overflow: "hidden", flexShrink: 0, background: t.bgElevated, border: `1.5px solid ${t.accent}`, display: "grid", placeItems: "center", fontWeight: 800, color: t.accent }}>
-                    {avatars[a.userId] ? <img src={avatars[a.userId]!} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (a.name[0] || "?").toUpperCase()}
-                  </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15, lineHeight: 1.35, fontWeight: big ? 800 : 600 }}>
-                      {POST_LABEL[a.type] && <span style={{ color: t.accent }}>{POST_LABEL[a.type]} · </span>}{a.type === "challenge_won" && "🏆 "}{a.text}
-                    </div>
-                    <div style={{ fontSize: 12, color: t.textMuted, marginTop: 1 }}>{time(a.createdAt)}</div>
-                  </div>
-                  {myId !== undefined && a.userId !== myId && (
-                    <button aria-label="More" onClick={() => onPostMenu(a)} style={{ background: "transparent", border: "none", color: t.textMuted, fontSize: 20, cursor: "pointer", padding: "0 4px", alignSelf: "flex-start" }}>···</button>
-                  )}
-                </div>
-                <div style={{ display: "flex", gap: 6, marginTop: 9 }}>
-                  {REACTIONS.map((icon) => {
-                    const n = a.reactions.filter((r) => r.icon === icon).length;
-                    const mine = a.reactions.some((r) => r.icon === icon && r.userId === myId);
-                    return (
-                      <button key={icon} onClick={() => onReact(a.id, icon)} style={{ padding: "5px 9px", borderRadius: 10, cursor: "pointer", border: `1px solid ${mine ? t.accent : t.border}`, background: t.bgElevated, color: t.text, fontSize: 14 }}>
-                        {icon}{n ? ` ${n}` : ""}
-                      </button>
-                    );
-                  })}
-                  <button data-testid={`reply-${a.id}`} onClick={() => { setReplyTo(a); inputRef.current?.focus({ preventScroll: false }); }} style={{ marginLeft: "auto", padding: "5px 12px", borderRadius: 10, cursor: "pointer", border: `1px solid ${t.accent}`, background: t.bgElevated, color: t.accent, fontWeight: 700, fontSize: 14 }}>Reply</button>
-                </div>
+              <div key={row.key} style={{ flexShrink: 0, margin: "0 -14px", borderTop: i ? `1px solid ${t.border}` : "none" }}>
+                <PostCard post={a} members={members} compact onMenu={() => onPostMenu(a)} onReply={() => { setReplyTo(a); inputRef.current?.focus({ preventScroll: false }); }} />
               </div>
             );
           }
@@ -142,7 +117,7 @@ export function SquadFeed({ groupId, myId, posts, avatars, toast, onReact, onPos
                 data-testid={`chat-msg-${m.id}`}
                 style={{
                   maxWidth: "80%", textAlign: "left", cursor: "pointer", font: "inherit", wordBreak: "break-word", whiteSpace: "pre-wrap",
-                  padding: iconOnly ? "2px 6px" : "9px 13px", borderRadius: 16,
+                  padding: iconOnly ? "2px 6px" : "9px 13px", borderRadius: 20,
                   background: iconOnly ? "transparent" : m.isMe ? t.accent : t.bgInput,
                   color: m.isMe && !iconOnly ? t.accentText : t.text,
                   border: iconOnly ? "none" : `1px solid ${m.isMe ? t.accent : t.border}`,
@@ -159,7 +134,7 @@ export function SquadFeed({ groupId, myId, posts, avatars, toast, onReact, onPos
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(8, minmax(0, 1fr))", gap: 5 }}>
         {CHAT_ICONS.map((ic) => (
-          <button key={ic} onClick={() => send({ icon: ic })} disabled={sending} data-testid={`chat-icon-${ic}`} style={{ minWidth: 0, height: 40, padding: 0, borderRadius: 12, border: `1px solid ${t.border}`, background: t.bgInput, fontSize: 20, cursor: "pointer" }}>{ic}</button>
+          <button key={ic} onClick={() => send({ icon: ic })} disabled={sending} data-testid={`chat-icon-${ic}`} style={{ minWidth: 0, height: 40, padding: 0, borderRadius: 20, border: "none", background: "transparent", fontSize: 24, cursor: "pointer" }}>{ic}</button>
         ))}
       </div>
       {replyTo && (
@@ -177,9 +152,9 @@ export function SquadFeed({ groupId, myId, posts, avatars, toast, onReact, onPos
           placeholder={replyTo ? "Write a reply" : "Message your squad"}
           maxLength={500}
           data-testid="chat-input"
-          style={{ flex: 1, padding: "12px 14px", borderRadius: 12, border: `1px solid ${t.border}`, background: t.bgInput, color: t.text, fontSize: 16, outline: "none", minWidth: 0 }}
+          style={{ flex: 1, padding: "12px 18px", borderRadius: 24, border: `1px solid ${t.border}`, background: t.bgInput, color: t.text, fontSize: 16, outline: "none", minWidth: 0 }}
         />
-        <button onClick={() => draft.trim() && send({ body: draft.trim() })} disabled={sending || !draft.trim()} data-testid="chat-send" style={{ padding: "0 18px", borderRadius: 12, border: "none", background: t.accent, color: t.accentText, fontWeight: 800, cursor: "pointer", opacity: draft.trim() ? 1 : 0.5 }}>Send</button>
+        <button onClick={() => draft.trim() && send({ body: draft.trim() })} disabled={sending || !draft.trim()} data-testid="chat-send" style={{ padding: "0 18px", borderRadius: 24, border: "none", background: t.accent, color: t.accentText, fontWeight: 800, cursor: "pointer", opacity: draft.trim() ? 1 : 0.5 }}>Send</button>
       </div>
 
       <div style={{ fontSize: 12, color: t.textDim, textAlign: "center" }}>Only your squad sees this. Keep it respectful. Tap a message to report it or block someone.</div>
