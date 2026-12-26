@@ -708,26 +708,6 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     "/squad/encourage", "/rest-days", "/squad/messages", "/squad/report", "/squad/block",
     "/squad/challenge", "/squad/challenge/vote", "/squad/challenge/start", "/squad/challenge/cancel", "/squad/sharing",
   ];
-  // TEMPORARY: one-time removal of empty QA squads. Deleted right after use.
-  if (path === "/qa-squad-cleanup" && method === "POST") {
-    const h = createHash("sha256").update(String(req.headers["x-cleanup-key"] || "")).digest("hex");
-    if (h !== "b7c644eaa9cc07b5b12ac4a407261e59f4acb491bff85e9bed1dc1c87d7b7488") return res.status(404).json({ error: "Not found" }), true;
-    await ensureV2Tables(pool);
-    const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Number.isInteger);
-    if (ids.length) {
-      const d = await pool.query(
-        `DELETE FROM groups g WHERE g.id = ANY($1::int[]) AND g.name IN ('QA Crew','Test Squad')
-            AND NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id) RETURNING id, name`, [ids]);
-      return res.json({ deleted: d.rows }), true;
-    }
-    const l = await pool.query(
-      `SELECT g.id, g.name, g.created_at, EXISTS (SELECT 1 FROM users u WHERE u.id = g.created_by_user_id) AS creator_exists,
-              (SELECT COUNT(*)::int FROM group_members m WHERE m.group_id = g.id) AS members,
-              (SELECT COUNT(*)::int FROM squad_messages m WHERE m.group_id = g.id) AS messages,
-              (SELECT COUNT(*)::int FROM group_activity a WHERE a.group_id = g.id) AS posts
-         FROM groups g WHERE g.name IN ('QA Crew','Test Squad') ORDER BY g.id`);
-    return res.json({ squads: l.rows, totalSquads: (await pool.query("SELECT COUNT(*)::int n FROM groups")).rows[0].n }), true;
-  }
   if (!routes.includes(path)) return false;
   await ensureV2Tables(pool);
   const uid = await userId(c);
