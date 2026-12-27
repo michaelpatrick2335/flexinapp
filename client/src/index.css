@@ -79,6 +79,8 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     scroll-behavior: smooth;
+    /* No rubber-band stretch, so the top bar and bottom bar never shift. */
+    overscroll-behavior-y: none;
   }
 
   body {

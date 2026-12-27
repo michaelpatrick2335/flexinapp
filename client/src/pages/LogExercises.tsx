@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { tint } from "@/lib/theme";
 import { useTheme } from "@/lib/ThemeProvider";
 import { api, localDate, prettyDate, type ExerciseDetail } from "@/lib/v2";
 import { PrimaryButton, Sheet, inputStyle } from "@/components/AppNav";
@@ -134,7 +135,7 @@ export function LogExercises({ category, workoutId, date, onBack, onSaved }: Log
             excludeWorkoutId={workoutId || undefined}
           />
         ))}
-        <button data-testid="logex-add" onClick={() => setPickerOpen(true)} style={{ padding: "14px", borderRadius: 14, border: `1.5px dashed ${t.accent}`, background: "transparent", color: t.accent, fontWeight: 700, fontSize: 16, cursor: "pointer" }}>
+        <button data-testid="logex-add" onClick={() => setPickerOpen(true)} style={{ padding: "14px", borderRadius: 14, border: "none", background: t.bgElevated, color: t.accentInk, fontWeight: 700, fontSize: 16, cursor: "pointer" }}>
           + Add exercise
         </button>
       </div>
@@ -159,7 +160,7 @@ export function LogExercises({ category, workoutId, date, onBack, onSaved }: Log
             const on = chosen.has(name.toLowerCase());
             return (
               <button key={name} disabled={on} onClick={() => { addExercise(name); setPickerOpen(false); }}
-                style={{ textAlign: "left", padding: "13px 14px", borderRadius: 12, border: `1px solid ${on ? t.accent : t.border}`, background: on ? t.accentSoft : t.bgInput, color: t.text, fontSize: 15, fontWeight: 600, cursor: on ? "default" : "pointer" }}>
+                style={{ textAlign: "left", padding: "13px 14px", borderRadius: 12, border: "none", background: on ? tint(t) : t.bgInput, color: t.text, fontSize: 15, fontWeight: 600, cursor: on ? "default" : "pointer" }}>
                 {name}{on ? "  ✓" : ""}
               </button>
             );
@@ -185,10 +186,10 @@ function ExerciseBlock({ ex, t, onSet, onAddSet, onRemoveSet, onRemove, excludeW
   const isPR = topNow > 0 && topNow > best && !!hist.data;
   const cell: React.CSSProperties = { ...inputStyle(t), padding: "10px 8px", textAlign: "center", fontSize: 16 };
   return (
-    <div style={{ background: t.bgElevated, border: `1px solid ${isPR ? t.accent : t.border}`, borderRadius: 16, padding: 14 }}>
+    <div style={{ background: isPR ? tint(t) : t.bgElevated, borderRadius: 16, padding: 14 }}>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
         <div>
-          <div style={{ fontSize: 17, fontWeight: 800 }}>{ex.name} {isPR && <span style={{ fontSize: 12, color: t.accent, marginLeft: 6 }}>NEW PR</span>}</div>
+          <div style={{ fontSize: 17, fontWeight: 800 }}>{ex.name} {isPR && <span style={{ fontSize: 12, color: t.accentInk, marginLeft: 6 }}>NEW PR</span>}</div>
           <div style={{ fontSize: 12, color: t.textMuted, marginTop: 3 }}>
             {prev ? `Last time (${prettyDate(prev.date)}): ${prev.sets.map((s) => `${s.weight || "BW"}×${s.reps}`).join(", ")}` : "No previous log"}
             {best > 0 ? ` · PR ${best} lbs` : ""}
@@ -207,7 +208,7 @@ function ExerciseBlock({ ex, t, onSet, onAddSet, onRemoveSet, onRemove, excludeW
           </React.Fragment>
         ))}
       </div>
-      <button onClick={onAddSet} style={{ marginTop: 10, background: "transparent", border: "none", color: t.accent, fontWeight: 700, fontSize: 14, cursor: "pointer", padding: 0 }}>+ Add set</button>
+      <button onClick={onAddSet} style={{ marginTop: 10, background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, fontSize: 14, cursor: "pointer", padding: 0 }}>+ Add set</button>
     </div>
   );
 }

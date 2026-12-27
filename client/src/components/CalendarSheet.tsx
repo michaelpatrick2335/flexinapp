@@ -32,7 +32,7 @@ function Calendar({ today, customs, onClose, onOpenDay }: { today: string; custo
     planned: (data?.planned || []).filter((w) => w.date === date),
   });
   const upcoming = data?.planned || [];
-  const arrow = (off: boolean): React.CSSProperties => ({ width: 44, height: 44, borderRadius: 12, border: `1px solid ${t.border}`, background: t.bgInput, color: t.text, fontSize: 24, lineHeight: 1, cursor: "pointer", opacity: off ? 0.35 : 1 });
+  const arrow = (off: boolean): React.CSSProperties => ({ width: 44, height: 44, borderRadius: 12, border: "none", background: t.bgInput, color: t.text, fontSize: 24, lineHeight: 1, cursor: "pointer", opacity: off ? 0.35 : 1 });
 
   return (
     <Sheet open onClose={onClose} title="Your calendar">
@@ -41,7 +41,7 @@ function Calendar({ today, customs, onClose, onOpenDay }: { today: string; custo
           <button aria-label="Previous month" data-testid="cal-prev" onClick={() => setOffset((o) => o - 1)} style={arrow(false)}>‹</button>
           <div style={{ textAlign: "center" }}>
             <div style={{ fontSize: 18, fontWeight: 800 }} data-testid="cal-month">{prettyDate(first, { month: "long", year: "numeric" })}</div>
-            {offset !== 0 && <button onClick={() => setOffset(0)} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, fontSize: 13, cursor: "pointer", padding: "2px 8px" }}>Back to this month</button>}
+            {offset !== 0 && <button onClick={() => setOffset(0)} style={{ background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, fontSize: 13, cursor: "pointer", padding: "2px 8px" }}>Back to this month</button>}
           </div>
           <button aria-label="Next month" data-testid="cal-next" disabled={offset >= 11} onClick={() => setOffset((o) => o + 1)} style={arrow(offset >= 11)}>›</button>
         </div>
@@ -79,7 +79,7 @@ function Calendar({ today, customs, onClose, onOpenDay }: { today: string; custo
 
         {error && !data ? (
           <div style={{ textAlign: "center", fontSize: 14, color: t.textMuted }}>
-            Couldn't load this month. <button onClick={() => refetch()} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Try again</button>
+            Couldn't load this month. <button onClick={() => refetch()} style={{ background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Try again</button>
           </div>
         ) : upcoming.length ? (
           <>

@@ -11,6 +11,7 @@ import type { Member, Post } from "@/lib/squad";
 // any post can be replied to. Only members of this squad can read or send. Every message from someone else can be reported, and members
 // can be blocked (App Store guideline 1.2 for user-generated content).
 
+const FEED_START = 5;
 export const CHAT_ICONS = ["💪", "🔥", "👏", "🏆", "⚡", "🙌", "😤", "❤️"];
 
 interface Msg { id: number; userId: number; name: string; body: string; icon: string | null; avatarUrl: string | null; createdAt: string; isMe: boolean; replyTo?: string | null; photo?: { w: number; h: number } | null }
@@ -40,7 +41,7 @@ function ChatPhoto({ m, onOpen }: { m: Msg; onOpen: () => void }) {
   const ratio = Math.min(1.8, Math.max(0.7, m.photo!.w / m.photo!.h));
   return (
     <button ref={box} onClick={onOpen} aria-label={`Photo from ${m.isMe ? "you" : m.name.split(" ")[0]}`} data-testid={`chat-photo-${m.id}`}
-      style={{ width: "min(68%, 250px)", aspectRatio: String(ratio), padding: 0, borderRadius: 18, overflow: "hidden", border: `1px solid ${t.border}`, background: t.bgInput, color: t.textMuted, fontSize: 13, cursor: "pointer", display: "grid", placeItems: "center" }}>
+      style={{ width: "min(68%, 250px)", aspectRatio: String(ratio), padding: 0, borderRadius: 18, overflow: "hidden", border: "none", background: t.bgElevated, color: t.textMuted, fontSize: 13, cursor: "pointer", display: "grid", placeItems: "center" }}>
       {data ? <img src={data.image} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : isError ? "Couldn't load photo" : null}
     </button>
   );
@@ -91,16 +92,37 @@ export function SquadFeed({ groupId, posts, members, initialReply, toast, onPost
     ...posts.map((post) => ({ at: new Date(post.createdAt).getTime(), key: `p${post.id}`, post })),
     ...msgs.map((msg) => ({ at: new Date(msg.createdAt).getTime(), key: `m${msg.id}`, msg })),
   ].sort((a, b) => b.at - a.at);
-  // Newest is at the top. New rows slide in above; if someone has scrolled down
-  // to read older posts, hold their place instead of moving the list under them.
+  // The feed is part of the page, so one swipe scrolls everything. Older items
+  // sit behind a button, which keeps the PR challenge a short scroll away.
+  const [limit, setLimit] = useState(FEED_START);
   const listRef = useRef<HTMLDivElement>(null);
-  const place = useRef({ top: 0, height: 0 });
+  // Newest is at the top. If someone has scrolled past it, hold what they are
+  // reading in place when new items arrive instead of pushing it down.
+  const held = useRef<null | { el: Element; top: number; lastKey?: string }>(null);
+  const keep = held.current ? rows.findIndex((r) => r.key === held.current!.lastKey) + 1 : 0;
+  const shown = rows.slice(0, Math.max(limit, keep));
+  const lastKey = shown[shown.length - 1]?.key;
+  const note = () => {
+    const list = listRef.current;
+    if (!list || list.getBoundingClientRect().top > 0) { held.current = null; return; }
+    const el = Array.from(list.children).find((c) => c.getBoundingClientRect().bottom > 70) || list.nextElementSibling;
+    held.current = el ? { el, top: el.getBoundingClientRect().top, lastKey } : null;
+  };
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  useEffect(() => {
+    const on = () => noteRef.current();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
   const firstKey = rows[0]?.key;
   useLayoutEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
-    el.scrollTop = place.current.top < 40 ? 0 : place.current.top + el.scrollHeight - place.current.height;
-    place.current = { top: el.scrollTop, height: el.scrollHeight };
+    const h = held.current;
+    if (h?.el.isConnected) {
+      const by = h.el.getBoundingClientRect().top - h.top;
+      if (Math.abs(by) > 1) window.scrollBy({ top: by, behavior: "instant" as ScrollBehavior });
+    }
+    note();
   }, [firstKey, rows.length]);
 
   async function pickPhoto(f?: File) {
@@ -123,7 +145,7 @@ export function SquadFeed({ groupId, posts, members, initialReply, toast, onPost
       if (payload.body) setDraft("");
       if (payload.image) setPhoto(null);
       setReplyTo(null);
-      place.current.top = 0;
+      held.current = null;
       await refetch();
     } catch (e: any) { toast(e?.message || "Couldn't send"); } finally { setSending(false); }
   }
@@ -146,7 +168,7 @@ export function SquadFeed({ groupId, posts, members, initialReply, toast, onPost
     setMenu(null); refetch(); onBlocked();
   }
 
-  const menuBtn: React.CSSProperties = { width: "100%", textAlign: "left", padding: "13px 14px", marginBottom: 8, borderRadius: 12, background: t.bgInput, border: `1px solid ${t.border}`, color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 };
+  const menuBtn: React.CSSProperties = { width: "100%", textAlign: "left", padding: "13px 14px", marginBottom: 8, borderRadius: 12, background: t.bgInput, border: "none", color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, width: "100%" }}>
@@ -158,7 +180,7 @@ export function SquadFeed({ groupId, posts, members, initialReply, toast, onPost
       )}
       {photo && (
         <div data-testid="photo-preview" style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <img src={photo.image} alt="Photo to send" style={{ width: 72, height: 72, borderRadius: 12, objectFit: "cover", border: `1px solid ${t.border}` }} />
+          <img src={photo.image} alt="Photo to send" style={{ width: 72, height: 72, borderRadius: 12, objectFit: "cover" }} />
           <div style={{ flex: 1, fontSize: 13, color: t.textMuted, lineHeight: 1.4 }}>Everyone in this squad will see this photo.</div>
           <button aria-label="Remove photo" onClick={() => setPhoto(null)} disabled={sending} style={{ background: "transparent", border: "none", color: t.textMuted, fontSize: 24, lineHeight: 1, cursor: "pointer", width: 44, height: 44 }}>×</button>
         </div>
@@ -174,7 +196,7 @@ export function SquadFeed({ groupId, posts, members, initialReply, toast, onPost
           placeholder={photo ? "Add a caption" : replyTo ? "Write a reply" : "Message your squad"}
           maxLength={500}
           data-testid="chat-input"
-          style={{ flex: 1, padding: "12px 18px", borderRadius: 24, border: `1px solid ${t.border}`, background: t.bgInput, color: t.text, fontSize: 16, outline: "none", minWidth: 0 }}
+          style={{ flex: 1, padding: "12px 18px", scrollMarginTop: 120, borderRadius: 24, border: "none", background: t.bgElevated, color: t.text, fontSize: 16, outline: "none", minWidth: 0 }}
         />
         <button onClick={submit} disabled={sending || !canSend} data-testid="chat-send" style={{ padding: "0 18px", borderRadius: 24, border: "none", background: t.accent, color: t.accentText, fontWeight: 800, cursor: "pointer", opacity: canSend ? 1 : 0.5 }}>{sending && photo ? "Sending" : "Send"}</button>
       </div>
@@ -187,13 +209,11 @@ export function SquadFeed({ groupId, posts, members, initialReply, toast, onPost
 
       <div
         ref={listRef}
-        onScroll={(e) => { const el = e.currentTarget; place.current = { top: el.scrollTop, height: el.scrollHeight }; }}
-        data-no-pull
-        style={{ margin: "0 -14px", borderTop: `1px solid ${t.border}`, padding: "4px 14px 14px", minHeight: 160, maxHeight: "min(62vh, 600px)", overflowY: "auto", overflowAnchor: "none", display: "flex", flexDirection: "column", gap: 12 }}
+        style={{ margin: "0 -14px", borderTop: `1px solid ${t.border}`, padding: "4px 14px 14px", minHeight: 160, display: "flex", flexDirection: "column", gap: 12 }}
         data-testid="squad-feed"
       >
         {!rows.length && <div style={{ color: t.textMuted, fontSize: 14, lineHeight: 1.5, textAlign: "center", margin: "auto", padding: "0 10px" }}>Nothing here yet. Workouts, PRs and protein goals show up here, and you can all chat about them.</div>}
-        {rows.map((row, i) => {
+        {shown.map((row, i) => {
           if (row.post) {
             const a = row.post;
             return (
@@ -219,9 +239,9 @@ export function SquadFeed({ groupId, posts, members, initialReply, toast, onPost
                   marginTop: m.photo ? 4 : 0,
                   maxWidth: "80%", textAlign: "left", cursor: "pointer", font: "inherit", wordBreak: "break-word", whiteSpace: "pre-wrap",
                   padding: iconOnly ? "2px 6px" : "9px 13px", borderRadius: 20,
-                  background: iconOnly ? "transparent" : m.isMe ? t.accent : t.bgInput,
+                  background: iconOnly ? "transparent" : m.isMe ? t.accent : t.bgElevated,
                   color: m.isMe && !iconOnly ? t.accentText : t.text,
-                  border: iconOnly ? "none" : `1px solid ${m.isMe ? t.accent : t.border}`,
+                  border: "none",
                   fontSize: iconOnly ? 34 : 15, lineHeight: iconOnly ? 1.1 : 1.35,
                 }}
               >
@@ -231,6 +251,12 @@ export function SquadFeed({ groupId, posts, members, initialReply, toast, onPost
             </div>
           );
         })}
+      </div>
+
+      <div>
+        {rows.length > shown.length && (
+          <button data-testid="feed-more" onClick={() => setLimit(shown.length + 10)} style={{ width: "100%", padding: "12px 14px", borderRadius: 12, border: "none", background: t.bgElevated, color: t.text, fontWeight: 700, fontSize: 15, cursor: "pointer" }}>Show earlier activity</button>
+        )}
       </div>
 
       {viewing && <PhotoViewer m={viewing} onClose={() => setViewing(null)} onMenu={() => { setMenu(viewing); setViewing(null); }} />}

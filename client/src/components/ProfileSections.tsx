@@ -65,7 +65,7 @@ export function ProfileSections({ onUpdateWeight, onEditWorkout, toast }: {
             prs.data.prs.slice(0, 20).map((p) => (
               <div key={p.exercise} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: `1px solid ${t.border}`, fontSize: 14, color: t.text }}>
                 <span style={{ fontWeight: 600 }}>{p.exercise}</span>
-                <span><b style={{ color: t.accent }}>{p.weight} lbs</b> × {p.reps} <span style={{ color: t.textDim, marginLeft: 6 }}>{prettyDate(p.date)}</span></span>
+                <span><b style={{ color: t.accentInk }}>{p.weight} lbs</b> × {p.reps} <span style={{ color: t.textDim, marginLeft: 6 }}>{prettyDate(p.date)}</span></span>
               </div>
             ))
           )}
@@ -88,7 +88,7 @@ export function ProfileSections({ onUpdateWeight, onEditWorkout, toast }: {
                     <div style={{ fontWeight: 700, fontSize: 15 }}>{name}</div>
                     <div style={{ fontSize: 12, color: t.textMuted }}>{prettyDate(w.date, { weekday: "short", month: "short", day: "numeric" })} · {n ? `${n} exercise${n === 1 ? "" : "s"}` : "Quick log"}</div>
                   </span>
-                  <span style={{ color: t.accent, fontSize: 13, fontWeight: 700 }}>{n ? "Edit" : "Add details"}</span>
+                  <span style={{ color: t.accentInk, fontSize: 13, fontWeight: 700 }}>{n ? "Edit" : "Add details"}</span>
                 </button>
               );
             })
@@ -124,7 +124,7 @@ function WeightChart({ t, pts }: { t: any; pts: { lbs: number; date: string }[] 
 }
 
 function linkBtn(t: any): React.CSSProperties {
-  return { background: "transparent", border: "none", color: t.accent, fontWeight: 700, fontSize: 14, cursor: "pointer", padding: 0 };
+  return { background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, fontSize: 14, cursor: "pointer", padding: 0 };
 }
 
 // ── Transformation photos ──────────────────────────────────────────────────
@@ -192,7 +192,7 @@ function TransformationSection({ toast }: { toast: (m: string) => void }) {
                 <button onClick={() => setPicking([])} style={pill(t)}>Compare two</button>
               </div>
             )}
-            {picking && <div style={{ fontSize: 13, color: t.accent, marginTop: 10 }}>Tap two photos to compare ({picking.length}/2) · <button onClick={() => setPicking(null)} style={{ ...linkBtn(t), fontSize: 13 }}>Cancel</button></div>}
+            {picking && <div style={{ fontSize: 13, color: t.accentInk, marginTop: 10 }}>Tap two photos to compare ({picking.length}/2) · <button onClick={() => setPicking(null)} style={{ ...linkBtn(t), fontSize: 13 }}>Cancel</button></div>}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginTop: 12 }}>
               {[...photos].reverse().map((p) => {
                 const sel = picking?.includes(p.id);
@@ -242,7 +242,7 @@ function TransformationSection({ toast }: { toast: (m: string) => void }) {
 }
 
 function pill(t: any): React.CSSProperties {
-  return { padding: "7px 12px", borderRadius: 14, border: `1px solid ${t.accent}`, background: t.accentSoft, color: t.text, fontWeight: 700, fontSize: 13, cursor: "pointer" };
+  return { padding: "7px 12px", borderRadius: 14, border: "none", background: t.bgInput, color: t.text, fontWeight: 700, fontSize: 13, cursor: "pointer" };
 }
 
 // ── Rest days (squad reminders respect these) ────────────────────────────
@@ -264,7 +264,7 @@ function RestDaysSection() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 6 }}>
           {all.map(([k, l]) => {
             const on = days.includes(k);
-            return <button key={k} onClick={() => toggle(k)} aria-label={k} style={{ padding: "9px 0", borderRadius: 10, border: `1.5px solid ${on ? t.accent : t.border}`, background: on ? t.accentSoft : t.bgInput, color: on ? t.text : t.textMuted, fontWeight: 700, cursor: "pointer" }}>{l}</button>;
+            return <button key={k} onClick={() => toggle(k)} aria-label={k} style={{ padding: "9px 0", borderRadius: 10, border: "none", background: on ? t.accent : t.bgInput, color: on ? t.accentText : t.textMuted, fontWeight: 700, cursor: "pointer" }}>{l}</button>;
           })}
         </div>
       </Card>

@@ -11,19 +11,21 @@ import { REACTIONS, ago, headline, markStorySeen, reactTo, storySeen, type Membe
 // the story row + viewer, squad posts (double-tap to react), and pull to refresh.
 
 const ringFill = (t: Theme) => `linear-gradient(45deg, ${t.accent}, ${t.name === "pink" ? "#b44dff" : "#4fd2ff"})`;
+/** Rounded-square corner, same shape as the + button in the bottom bar. */
+const corner = (size: number) => Math.round(size * 0.32);
 const LABEL: Record<string, string> = { pr: "New PR", challenge_started: "Challenge", challenge_won: "Challenge won", protein_goal: "Protein goal", weight_loss: "Progress", week_milestone: "Milestone" };
 
 export function Avatar({ name, url, size = 38, ring }: { name: string; url?: string | null; size?: number; ring?: "new" | "seen" }) {
   const t = useTheme();
   const face = (
-    <span style={{ width: size, height: size, borderRadius: "50%", overflow: "hidden", flexShrink: 0, background: `linear-gradient(${t.accentSoft}, ${t.accentSoft}), ${t.bg}`, display: "grid", placeItems: "center", fontWeight: 800, fontSize: size * 0.42, color: t.name === "pink" ? t.accent : t.text }}>
+    <span style={{ width: size, height: size, borderRadius: corner(size), overflow: "hidden", flexShrink: 0, background: `linear-gradient(${t.accentSoft}, ${t.accentSoft}), ${t.bg}`, display: "grid", placeItems: "center", fontWeight: 800, fontSize: size * 0.42, color: t.name === "pink" ? t.accent : t.text }}>
       {url ? <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (name[0] || "?").toUpperCase()}
     </span>
   );
   if (!ring) return face;
   return (
-    <span style={{ display: "grid", padding: ring === "new" ? 2.5 : 1.5, margin: ring === "new" ? 0 : 1, borderRadius: "50%", background: ring === "new" ? ringFill(t) : t.border, flexShrink: 0 }}>
-      <span style={{ display: "grid", padding: 2.5, borderRadius: "50%", background: t.bg }}>{face}</span>
+    <span style={{ display: "grid", padding: ring === "new" ? 2.5 : 1.5, margin: ring === "new" ? 0 : 1, borderRadius: corner(size) + (ring === "new" ? 5 : 4), background: ring === "new" ? ringFill(t) : t.border, flexShrink: 0 }}>
+      <span style={{ display: "grid", padding: 2.5, borderRadius: corner(size) + 2.5, background: t.bg }}>{face}</span>
     </span>
   );
 }
@@ -66,7 +68,7 @@ export function StoryRow({ squad, myName, myPic, onLog, onOpenSquad, onReply }: 
             <Avatar name={myName || "F"} url={myPic} size={62} ring={mine?.unseen ? "new" : "seen"} />
             <span style={{ ...name, color: t.textMuted }}>You</span>
           </button>
-          <button aria-label="Quick log" onClick={onLog} style={{ position: "absolute", right: 1, top: 45, width: 24, height: 24, padding: 0, borderRadius: 12, border: `2.5px solid ${t.bg}`, background: t.accent, color: t.accentText, display: "grid", placeItems: "center", cursor: "pointer" }}>
+          <button aria-label="Quick log" onClick={onLog} style={{ position: "absolute", right: 1, top: 45, width: 24, height: 24, padding: 0, borderRadius: 9, border: `2.5px solid ${t.bg}`, background: t.accent, color: t.accentText, display: "grid", placeItems: "center", cursor: "pointer" }}>
             <svg width="11" height="11" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" stroke="currentColor" strokeWidth="4" strokeLinecap="round" /></svg>
           </button>
         </div>
@@ -78,7 +80,7 @@ export function StoryRow({ squad, myName, myPic, onLog, onOpenSquad, onReply }: 
         ))}
         {squad && (
           <button data-testid="story-invite" onClick={() => onOpenSquad()} style={item}>
-            <span style={{ width: 70, height: 70, borderRadius: 35, border: `1.5px dashed ${t.textDim}`, display: "grid", placeItems: "center", color: t.textMuted, fontSize: 28, fontWeight: 300, lineHeight: 1 }}>+</span>
+            <span style={{ width: 68, height: 68, margin: 1, borderRadius: 23, background: t.bgElevated, display: "grid", placeItems: "center", color: t.textMuted, fontSize: 28, fontWeight: 300, lineHeight: 1 }}>+</span>
             <span style={{ ...name, color: t.textMuted }}>{squad.active ? "Invite" : "Add squad"}</span>
           </button>
         )}
@@ -169,7 +171,7 @@ export function SquadCard({ squad, onOpen }: { squad?: SquadPayload; onOpen: () 
     ...(squad.latestMessages || []).map((m) => ({ key: `m${m.id}`, userId: m.userId, name: m.name, at: m.createdAt, text: m.photo ? `Shared a photo${m.body ? `: ${m.body}` : ""}` : [m.icon, m.body].filter(Boolean).join(" ") })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 3);
   return (
-    <button data-testid="squad-card" onClick={onOpen} style={{ display: "block", width: "100%", textAlign: "left", font: "inherit", color: t.text, cursor: "pointer", background: t.bgElevated, border: `1px solid ${t.border}`, borderRadius: 16, padding: "12px 14px", margin: "2px 0 14px" }}>
+    <button data-testid="squad-card" onClick={onOpen} style={{ display: "block", width: "100%", textAlign: "left", font: "inherit", color: t.text, cursor: "pointer", background: t.bgElevated, border: "none", borderRadius: 16, padding: "12px 14px", margin: "2px 0 14px" }}>
       <span style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: rows.length ? 6 : 2 }}>
         <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{squad.active?.name || "Squad activity"}</span>
         <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={t.textMuted} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
@@ -251,7 +253,7 @@ export function PostCard({ post, members, compact, onReply, onMenu }: { post: Po
 export function PostMenu({ post, onClose, toast }: { post: { userId: number; name: string } | null; onClose: () => void; toast: (m: string) => void }) {
   const t = useTheme();
   const first = post?.name.split(" ")[0];
-  const btn: React.CSSProperties = { width: "100%", textAlign: "left", padding: "13px 14px", marginBottom: 8, borderRadius: 12, background: t.bgInput, border: `1px solid ${t.border}`, color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 };
+  const btn: React.CSSProperties = { width: "100%", textAlign: "left", padding: "13px 14px", marginBottom: 8, borderRadius: 12, background: t.bgInput, border: "none", color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 };
   const run = async (path: string, body: object, ok: string) => {
     try { await api.post(path, body); toast(ok); } catch (e: any) { toast(e.message); }
     onClose();

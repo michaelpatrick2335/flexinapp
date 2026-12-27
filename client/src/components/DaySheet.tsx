@@ -32,8 +32,8 @@ export function DaySheet({ day, today, customs, onClose, onEditExercises, onLogE
   if (!day) return null;
   const isFuture = day.date > today;
   const types = [...WORKOUT_TYPES, ...customs];
-  const btn = (on = false): React.CSSProperties => ({ textAlign: "left", padding: "12px 12px", borderRadius: 12, background: on ? t.accentSoft : t.bgInput, border: `1.5px solid ${on ? t.accent : t.border}`, color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 });
-  const small: React.CSSProperties = { flex: 1, padding: "9px 6px", borderRadius: 10, border: `1px solid ${t.border}`, background: "transparent", color: t.text, fontWeight: 700, fontSize: 13, cursor: "pointer" };
+  const btn = (on = false): React.CSSProperties => ({ textAlign: "left", padding: "12px 12px", borderRadius: 12, background: on ? t.accent : t.bgInput, border: "none", color: on ? t.accentText : t.text, cursor: "pointer", fontWeight: 700, fontSize: 15 });
+  const small: React.CSSProperties = { flex: 1, padding: "9px 6px", borderRadius: 10, border: "none", background: t.bgElevated, color: t.text, fontWeight: 700, fontSize: 13, cursor: "pointer" };
 
   async function changeType(id: number, key: string, name: string) {
     setBusy(true);
@@ -86,13 +86,13 @@ export function DaySheet({ day, today, customs, onClose, onEditExercises, onLogE
   const planCards = plans.map((w) => {
     const name = typeName(w.category, customs);
     return (
-      <div key={`p${w.id}`} data-testid={`day-plan-${w.id}`} style={{ padding: 12, borderRadius: 14, border: `1.5px dashed ${t.accent}`, background: t.bgInput, marginBottom: 10 }}>
+      <div key={`p${w.id}`} data-testid={`day-plan-${w.id}`} style={{ padding: 12, borderRadius: 14, background: t.bgInput, marginBottom: 10 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <div style={{ fontSize: 17, fontWeight: 800 }}>{name}</div>
           <div style={{ fontSize: 12, color: t.textMuted }}>Planned</div>
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-          {!isFuture && <button disabled={busy} data-testid={`plan-done-${w.id}`} onClick={() => quickAdd({ key: w.category, name })} style={{ ...small, borderColor: t.accent, color: t.accent }}>Mark it done</button>}
+          {!isFuture && <button disabled={busy} data-testid={`plan-done-${w.id}`} onClick={() => quickAdd({ key: w.category, name })} style={{ ...small, color: t.accentInk }}>Mark it done</button>}
           {!isFuture && <button onClick={() => { close(); onLogExercisesForDay({ key: w.category, name }, day.date); }} style={small}>Exercises</button>}
           <button disabled={busy} data-testid={`plan-remove-${w.id}`} onClick={() => unplan(w.id)} style={{ ...small, color: t.textMuted }}>Remove</button>
         </div>
@@ -161,7 +161,7 @@ export function DaySheet({ day, today, customs, onClose, onEditExercises, onLogE
           {day.workouts.map((w) => {
             const name = typeName(w.category, customs);
             return (
-              <div key={w.id} style={{ padding: 12, borderRadius: 14, border: `1px solid ${t.border}`, background: t.bgInput, marginBottom: 10 }} data-testid={`day-workout-${w.id}`}>
+              <div key={w.id} style={{ padding: 12, borderRadius: 14, background: t.bgInput, marginBottom: 10 }} data-testid={`day-workout-${w.id}`}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                   <div style={{ fontSize: 17, fontWeight: 800 }}>{name}</div>
                   <div style={{ fontSize: 12, color: t.textMuted }}>{w.mode === "detailed" ? "With exercises" : "Quick log"}</div>
@@ -171,12 +171,12 @@ export function DaySheet({ day, today, customs, onClose, onEditExercises, onLogE
                     <div style={{ fontSize: 13, color: t.textMuted, marginBottom: 8 }}>Remove this workout? This also removes its squad post.</div>
                     <div style={{ display: "flex", gap: 8 }}>
                       <button onClick={() => setConfirmDel(null)} style={small}>Keep it</button>
-                      <button disabled={busy} onClick={() => remove(w.id)} style={{ ...small, borderColor: "#ff5a6a", color: "#ff5a6a" }}>{busy ? "Removing…" : "Remove"}</button>
+                      <button disabled={busy} onClick={() => remove(w.id)} style={{ ...small, color: "#ff5a6a" }}>{busy ? "Removing…" : "Remove"}</button>
                     </div>
                   </div>
                 ) : (
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                    <button data-testid={`day-change-${w.id}`} onClick={() => setMode(w.id)} style={{ ...small, borderColor: t.accent, color: t.accent }}>Change type</button>
+                    <button data-testid={`day-change-${w.id}`} onClick={() => setMode(w.id)} style={{ ...small, color: t.accentInk }}>Change type</button>
                     <button onClick={() => { close(); onEditExercises({ id: w.id, key: w.category, name }); }} style={small}>Exercises</button>
                     <button onClick={() => setConfirmDel(w.id)} style={{ ...small, color: t.textMuted }}>Remove</button>
                   </div>
@@ -184,7 +184,7 @@ export function DaySheet({ day, today, customs, onClose, onEditExercises, onLogE
               </div>
             );
           })}
-          <button data-testid="day-add" onClick={() => setMode("add")} style={{ ...btn(), width: "100%", border: `1.5px dashed ${t.accent}`, color: t.accent, background: "transparent", textAlign: "center" }}>
+          <button data-testid="day-add" onClick={() => setMode("add")} style={{ ...btn(), width: "100%", color: t.accentInk, textAlign: "center" }}>
             + Add a workout for this day
           </button>
         </>

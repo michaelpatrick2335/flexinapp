@@ -30,6 +30,7 @@ export interface Theme {
   textDim: string;        // tertiary / dim text
   // Accent (the brand color — blue or pink)
   accent: string;         // primary brand color
+  accentInk: string;      // brand color for words sitting on cards (easier to read)
   accentSoft: string;     // washed-out accent for borders/glows
   accentText: string;     // text color on top of accent buttons
   accentGlow: string;     // box-shadow / glow color (rgba)
@@ -48,13 +49,14 @@ export interface Theme {
 // ── Theme: Blue (default for male) ─────────────────────────────────────────
 export const BLUE_THEME: Theme = {
   name: "blue",
-  bg: "#05070f",
-  bgElevated: "#0c1020",
-  bgInput: "#121829",
+  bg: "#0b1014",
+  bgElevated: "#2b3036",
+  bgInput: "#3a4149",
   text: "#ffffff",
-  textMuted: "#a6afc3",
-  textDim: "#7f89a0",
+  textMuted: "#b6bfcd",
+  textDim: "#a8b1c1",
   accent: "#1E5FFF",
+  accentInk: "#85adff",
   accentSoft: "rgba(30, 95, 255, 0.18)",
   accentText: "#ffffff",
   accentGlow: "rgba(30, 95, 255, 0.14)",
@@ -71,12 +73,13 @@ export const BLUE_THEME: Theme = {
 export const PINK_THEME: Theme = {
   name: "pink",
   bg: "#ffffff",
-  bgElevated: "#ffffff",
-  bgInput: "#fbf7f9",
+  bgElevated: "#eff0f3",
+  bgInput: "#e1e3e8",
   text: "#1a0a14",
   textMuted: "#5f4a55",
-  textDim: "#806a75",
+  textDim: "#6b5661",
   accent: "#FF4D8F",
+  accentInk: "#c2185b",
   accentSoft: "rgba(255, 77, 143, 0.15)",
   accentText: "#ffffff",
   accentGlow: "rgba(255, 77, 143, 0.12)",
@@ -96,6 +99,9 @@ export function themeFor(sex: Sex, override: ThemeName | null | undefined): Them
   // unspecified → use override, default to blue if not set yet
   return override === "pink" ? PINK_THEME : BLUE_THEME;
 }
+
+/** Fill for a selected tile. Replaces the old colored outline. */
+export const tint = (t: Theme) => `linear-gradient(${t.accentSoft}, ${t.accentSoft}), linear-gradient(${t.accentSoft}, ${t.accentSoft}), ${t.bgElevated}`;
 
 // ── Apply theme to document root as CSS variables ──────────────────────────
 // Lets Tailwind / static CSS use `var(--theme-accent)` etc. and react to the

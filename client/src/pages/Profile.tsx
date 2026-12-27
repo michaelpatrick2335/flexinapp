@@ -314,7 +314,7 @@ export function Profile({
               />
             ) : (
               <span style={{
-                fontSize: 38, fontWeight: 800, color: t.accent,
+                fontSize: 38, fontWeight: 800, color: t.accentInk,
                 lineHeight: 1, letterSpacing: -2,
               }}>{initial}</span>
             )}
@@ -376,7 +376,7 @@ export function Profile({
       )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, padding: "14px 18px 0" }}>
         {([["Edit name", () => openEdit("name", "Name", user.name, "text")], ["Change photo", openPhotoPicker]] as [string, () => void][]).map(([label, fn]) => (
-          <button key={label} onClick={fn} style={{ padding: "10px 8px", borderRadius: 10, border: "none", background: t.name === "pink" ? "#f3ecef" : "#1b2236", color: t.text, fontSize: 14, fontWeight: 700, cursor: "pointer" }}>{label}</button>
+          <button key={label} onClick={fn} style={{ padding: "10px 8px", borderRadius: 10, border: "none", background: t.bgElevated, color: t.text, fontSize: 14, fontWeight: 700, cursor: "pointer" }}>{label}</button>
         ))}
       </div>
 
@@ -695,7 +695,6 @@ function RowCard({ t, children }: { t: any; children: React.ReactNode }) {
   return (
     <div style={{
       background: t.bgElevated,
-      border: `1px solid ${t.border}`,
       borderRadius: 18,
       overflow: "hidden",
     }}>

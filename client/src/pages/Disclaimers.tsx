@@ -84,7 +84,6 @@ export function Disclaimers({ onBack }: Props) {
       <div style={{ padding: "8px 18px 0", display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{
           background: t.bgElevated,
-          border: `1px solid ${t.border}`,
           borderRadius: 16,
           padding: "14px 16px",
           fontSize: 13,
@@ -106,7 +105,6 @@ export function Disclaimers({ onBack }: Props) {
             </div>
             <div style={{
               background: t.bgElevated,
-              border: `1px solid ${t.border}`,
               borderRadius: 16,
               padding: "16px 16px",
               display: "flex", flexDirection: "column", gap: 12,

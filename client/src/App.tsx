@@ -8,6 +8,7 @@ import { queryClient, getQueryFn, getUserEmail, setUserEmail, clearUserEmail, ha
 import { clearCustomExercisesForCurrentUser } from "@/lib/custom-breath-exercises";
 import { Welcome } from "@/pages/Welcome";
 import { LoginEmail } from "@/pages/LoginEmail";
+import { tint } from "@/lib/theme";
 import { useThemeControls, resetThemeToBlue } from "@/lib/ThemeProvider";
 import { SignupName, SignupBody, CreatingProfile } from "@/pages/SignupFlow";
 import { SexSelect } from "@/pages/SexSelect";
@@ -518,7 +519,7 @@ function AuthenticatedShell() {
 
   const ws = workoutSheet;
   const existingToday = ws ? todaysWorkoutFor(ws.key) : null;
-  const sheetBtn = (on: boolean): React.CSSProperties => ({ width: "100%", textAlign: "left", padding: "14px 14px", marginBottom: 8, borderRadius: 14, background: t.bgInput, border: `1px solid ${on ? t.accent : t.border}`, color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 16 });
+  const sheetBtn = (on: boolean): React.CSSProperties => ({ width: "100%", textAlign: "left", padding: "14px 14px", marginBottom: 8, borderRadius: 14, background: t.bgInput, border: "none", color: t.text, cursor: "pointer", fontWeight: 700, fontSize: 16 });
 
   return (
     <div style={{ minHeight: "100vh", background: t.bg }}>
@@ -545,7 +546,7 @@ function AuthenticatedShell() {
           {[...WORKOUT_TYPES, ...(home.data?.customWorkouts || [])].map((w) => (
             <button key={w.key} onClick={() => { setTypePicker(false); setWorkoutSheet({ key: w.key, name: w.name }); }} style={{ ...sheetBtn(false), marginBottom: 0 }}>{w.name}</button>
           ))}
-          <button onClick={() => { setTypePicker(false); setCustomPicker(true); }} style={{ ...sheetBtn(false), marginBottom: 0, color: t.accent, border: `1px dashed ${t.accent}` }}>+ Custom</button>
+          <button onClick={() => { setTypePicker(false); setCustomPicker(true); }} style={{ ...sheetBtn(false), marginBottom: 0, color: t.accentInk }}>+ Custom</button>
         </div>
       </Sheet>
 
@@ -574,7 +575,7 @@ function AuthenticatedShell() {
               data-testid="sheet-complete"
               disabled={!!existingToday || completing}
               onClick={() => completeWorkout(ws)}
-              style={{ ...sheetBtn(!existingToday), opacity: existingToday ? 0.6 : 1, background: existingToday ? t.bgInput : t.accentSoft }}
+              style={{ ...sheetBtn(!existingToday), opacity: existingToday ? 0.6 : 1, background: existingToday ? t.bgInput : tint(t) }}
             >
               {existingToday ? "Done today ✓" : completing ? "Logging…" : "Complete Workout"}
               <div style={{ fontSize: 13, color: t.textMuted, fontWeight: 500 }}>
@@ -621,7 +622,7 @@ function AuthenticatedShell() {
 
       {toastMsg && (
         <div style={{ position: "fixed", left: 16, right: 16, bottom: 100, zIndex: 90, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
-          <div style={{ maxWidth: 440, background: t.bgElevated, color: t.text, border: `1px solid ${t.accent}`, boxShadow: "0 4px 14px rgba(0,0,0,0.22)", borderRadius: 14, padding: "12px 16px", fontWeight: 700, fontSize: 14, textAlign: "center" }} data-testid="toast">
+          <div style={{ maxWidth: 440, background: t.bgElevated, color: t.text, boxShadow: "0 4px 14px rgba(0,0,0,0.22)", borderRadius: 14, padding: "12px 16px", fontWeight: 700, fontSize: 14, textAlign: "center" }} data-testid="toast">
             {toastMsg}
           </div>
         </div>

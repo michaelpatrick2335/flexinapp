@@ -55,7 +55,6 @@ export function PrivacySettings({ onBack }: Props) {
             </div>
             <div style={{
               background: t.bgElevated,
-              border: `1px solid ${t.border}`,
               borderRadius: 18,
               overflow: "hidden",
             }}>

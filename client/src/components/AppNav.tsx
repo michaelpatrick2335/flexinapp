@@ -28,7 +28,7 @@ export function AppNav({ active, onTab, onAction, squadDot, name, profilePic }: 
           <div
             className="flx-sheet"
             onClick={(e) => e.stopPropagation()}
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: t.bgElevated, borderTop: `1px solid ${t.borderStrong}`, borderRadius: "18px 18px 0 0", padding: "18px 18px max(env(safe-area-inset-bottom), 18px)", maxWidth: 480, margin: "0 auto" }}
+            style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: t.bgElevated, borderRadius: "18px 18px 0 0", padding: "18px 18px max(env(safe-area-inset-bottom), 18px)", maxWidth: 480, margin: "0 auto" }}
           >
             <div style={{ width: 40, height: 4, borderRadius: 2, background: t.border, margin: "0 auto 14px" }} />
             {([
@@ -40,9 +40,9 @@ export function AppNav({ active, onTab, onAction, squadDot, name, profilePic }: 
                 key={key}
                 data-testid={`plus-${key}`}
                 onClick={() => { setOpen(false); onAction(key); }}
-                style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 14, padding: "14px 14px", marginBottom: 10, borderRadius: 14, background: t.bgInput, border: `1px solid ${t.border}`, color: t.text, cursor: "pointer" }}
+                style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 14, padding: "14px 14px", marginBottom: 10, borderRadius: 14, background: t.bgInput, border: "none", color: t.text, cursor: "pointer" }}
               >
-                <span style={{ width: 38, height: 38, borderRadius: 19, display: "grid", placeItems: "center", background: t.accentSoft, color: t.accent, fontWeight: 800, fontSize: 18 }}>
+                <span style={{ width: 38, height: 38, borderRadius: 19, display: "grid", placeItems: "center", background: t.accentSoft, color: t.accentInk, fontWeight: 800, fontSize: 18 }}>
                   {key === "log-workout" ? "✓" : key === "scan-meal" ? <CameraIcon color={t.accent} /> : "lb"}
                 </span>
                 <span>
@@ -70,10 +70,10 @@ export function AppNav({ active, onTab, onAction, squadDot, name, profilePic }: 
           </button>
           {item("nutrition", "Nutrition", (on) => <ForkIcon color={t.text} size={27} filled={on} />)}
           {item("profile", "Profile", (on) => (
-            <span style={{ width: 28, height: 28, boxSizing: "content-box", borderRadius: "50%", padding: 1.5, border: `2px solid ${on ? t.text : "transparent"}`, display: "grid", placeItems: "center" }}>
+            <span style={{ width: 28, height: 28, boxSizing: "content-box", borderRadius: 12, padding: 1.5, border: `2px solid ${on ? t.text : "transparent"}`, display: "grid", placeItems: "center" }}>
               {profilePic
-                ? <img src={profilePic} alt="" style={{ width: 28, height: 28, borderRadius: 14, objectFit: "cover" }} />
-                : <span style={{ width: 28, height: 28, borderRadius: 14, background: t.accentSoft, color: t.text, fontWeight: 800, fontSize: 13, display: "grid", placeItems: "center" }}>{(name || "F")[0].toUpperCase()}</span>}
+                ? <img src={profilePic} alt="" style={{ width: 28, height: 28, borderRadius: 9, objectFit: "cover" }} />
+                : <span style={{ width: 28, height: 28, borderRadius: 9, background: t.accentSoft, color: t.text, fontWeight: 800, fontSize: 13, display: "grid", placeItems: "center" }}>{(name || "F")[0].toUpperCase()}</span>}
             </span>
           ))}
         </div>
@@ -131,19 +131,33 @@ export function BellIcon({ color, size = 22 }: { color: string; size?: number })
   );
 }
 
+/** Top bar that stays put: never scrolls with the page, and nothing shows above it. */
+export function PinnedHeader({ children, testId }: { children: React.ReactNode; testId?: string }) {
+  const t = useTheme();
+  return (
+    <>
+      <div data-testid={testId} style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 20, background: t.bg }}>
+        <div aria-hidden style={{ position: "absolute", left: 0, right: 0, bottom: "100%", height: 120, background: t.bg }} />
+        <div style={{ maxWidth: 480, height: 48, boxSizing: "content-box", margin: "0 auto", padding: "max(env(safe-area-inset-top), 8px) 14px 4px" }}>
+          <div style={{ height: 48, display: "flex", alignItems: "center", justifyContent: "space-between" }}>{children}</div>
+        </div>
+      </div>
+      <div aria-hidden style={{ height: "calc(max(env(safe-area-inset-top), 8px) + 52px)" }} />
+    </>
+  );
+}
+
 /** Shared card container matching the new Home look. */
-export function Card({ children, style, glow, flat }: { children: React.ReactNode; style?: React.CSSProperties; glow?: boolean; /** Full-width section with a hairline on top instead of a box. */ flat?: boolean }) {
+export function Card({ children, style, flat }: { children: React.ReactNode; style?: React.CSSProperties; /** No fill, for sections whose tiles are the cards. */ flat?: boolean }) {
   const t = useTheme();
   return (
     <div
       style={{
         background: t.bgElevated,
-        border: `1px solid ${glow ? t.accent + "66" : t.border}`,
         borderRadius: 14,
         padding: 16,
-        boxShadow: t.name === "pink" ? "0 1px 2px rgba(26,10,20,0.05)" : "none",
         ...style,
-        ...(flat ? { background: "transparent", border: "none", borderTop: `1px solid ${t.border}`, borderRadius: 0, boxShadow: "none", margin: "0 -14px", padding: "16px 14px" } : {}),
+        ...(flat ? { background: "transparent", borderRadius: 0, padding: 0 } : {}),
       }}
     >
       {children}
@@ -160,7 +174,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       <div
         className="flx-sheet"
         onClick={(e) => e.stopPropagation()}
-        style={{ width: "100%", maxWidth: 480, maxHeight: "88vh", overflowY: "auto", background: t.bgElevated, color: t.text, borderTop: `1px solid ${t.borderStrong}`, borderRadius: "18px 18px 0 0", padding: "16px 18px max(env(safe-area-inset-bottom), 20px)" }}
+        style={{ width: "100%", maxWidth: 480, maxHeight: "88vh", overflowY: "auto", background: t.bgElevated, color: t.text, borderRadius: "18px 18px 0 0", padding: "16px 18px max(env(safe-area-inset-bottom), 20px)" }}
       >
         <div style={{ width: 40, height: 4, borderRadius: 2, background: t.border, margin: "0 auto 12px" }} />
         {title && (
@@ -194,12 +208,12 @@ export function GhostButton({ children, onClick, style, testId }: { children: Re
     <button
       data-testid={testId}
       onClick={onClick}
-      style={{ width: "100%", padding: "13px 16px", borderRadius: 14, cursor: "pointer", background: "transparent", color: t.accent, border: `1.5px solid ${t.accent}`, fontWeight: 700, fontSize: 15, ...style }}
+      style={{ width: "100%", padding: "13px 16px", borderRadius: 14, cursor: "pointer", background: t.bgInput, color: t.text, border: "none", fontWeight: 700, fontSize: 15, ...style }}
     >
       {children}
     </button>
   );
 }
 export function inputStyle(t: any): React.CSSProperties {
-  return { width: "100%", padding: "12px 14px", borderRadius: 12, border: `1px solid ${t.border}`, background: t.bgInput, color: t.text, fontSize: 16, outline: "none", boxSizing: "border-box" };
+  return { width: "100%", padding: "12px 14px", borderRadius: 12, border: "none", background: t.bgInput, color: t.text, fontSize: 16, outline: "none", boxSizing: "border-box" };
 }

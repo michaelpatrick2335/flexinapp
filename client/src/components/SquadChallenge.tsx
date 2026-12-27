@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
+import { tint } from "@/lib/theme";
 import { api, localDate, prettyDate } from "@/lib/v2";
 import { Card, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
 
@@ -52,7 +53,7 @@ export function SquadChallenge({ groupId, myId, toast }: { groupId: number; myId
   }
 
   const c = data?.current;
-  const chip = (on: boolean): React.CSSProperties => ({ padding: "9px 12px", borderRadius: 20, cursor: "pointer", border: `1.5px solid ${on ? t.accent : t.border}`, background: on ? t.accentSoft : t.bgInput, color: t.text, fontWeight: on ? 800 : 600, fontSize: 14 });
+  const chip = (on: boolean): React.CSSProperties => ({ padding: "9px 12px", borderRadius: 20, cursor: "pointer", border: "none", background: on ? t.accent : t.bgInput, color: on ? t.accentText : t.text, fontWeight: on ? 800 : 600, fontSize: 14 });
   const safety = <div style={{ fontSize: 12, color: t.textDim, marginTop: 12, lineHeight: 1.4 }}>Lift within your limits. Warm up, use good form, and use a spotter or safety bars for heavy attempts. Stop if anything hurts.</div>;
 
   if (isLoading) return <div style={{ color: t.textMuted, marginTop: 10 }}>Loading…</div>;
@@ -68,7 +69,7 @@ export function SquadChallenge({ groupId, myId, toast }: { groupId: number; myId
         </Card>
       ) : c.status === "voting" ? (
         <Card>
-          <div style={{ fontSize: 13, color: t.accent, fontWeight: 800, letterSpacing: 0.5 }}>VOTE ON THE LIFT</div>
+          <div style={{ fontSize: 13, color: t.accentInk, fontWeight: 800, letterSpacing: 0.5 }}>VOTE ON THE LIFT</div>
           <div style={{ fontSize: 17, fontWeight: 800, marginTop: 4 }}>{c.createdByMe ? "You" : c.createdByName.split(" ")[0]} started a {c.durationDays}-day PR challenge</div>
           <div style={{ fontSize: 13, color: t.textMuted, marginTop: 2 }}>{c.votesIn} of {c.memberCount} voted. It starts when everyone votes.</div>
           <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
@@ -76,7 +77,7 @@ export function SquadChallenge({ groupId, myId, toast }: { groupId: number; myId
               const mine = c.myVote === v.option;
               const pct = c.memberCount ? Math.round((v.count / c.memberCount) * 100) : 0;
               return (
-                <button key={v.option} data-testid={`vote-${v.option}`} onClick={() => act("/api/squad/challenge/vote", { challengeId: c.id, option: v.option })} style={{ position: "relative", overflow: "hidden", textAlign: "left", padding: "12px 14px", borderRadius: 12, cursor: "pointer", border: `1.5px solid ${mine ? t.accent : t.border}`, background: t.bgInput, color: t.text, fontWeight: 700, fontSize: 15 }}>
+                <button key={v.option} data-testid={`vote-${v.option}`} onClick={() => act("/api/squad/challenge/vote", { challengeId: c.id, option: v.option })} style={{ position: "relative", overflow: "hidden", textAlign: "left", padding: "12px 14px", borderRadius: 12, cursor: "pointer", border: "none", background: t.bgInput, color: t.text, fontWeight: 700, fontSize: 15 }}>
                   <span style={{ position: "absolute", inset: 0, width: `${pct}%`, background: t.accentSoft }} />
                   <span style={{ position: "relative", display: "flex", justifyContent: "space-between" }}>
                     <span>{v.option}{mine ? " ✓" : ""}</span><span style={{ color: t.textMuted }}>{v.count}</span>
@@ -95,14 +96,14 @@ export function SquadChallenge({ groupId, myId, toast }: { groupId: number; myId
       ) : (
         <Card>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <div style={{ fontSize: 13, color: t.accent, fontWeight: 800, letterSpacing: 0.5 }}>PR CHALLENGE</div>
+            <div style={{ fontSize: 13, color: t.accentInk, fontWeight: 800, letterSpacing: 0.5 }}>PR CHALLENGE</div>
             <div style={{ fontSize: 13, color: t.textMuted }}>{c.daysLeft === 1 ? "Last day" : `${c.daysLeft} days left`}</div>
           </div>
           <div style={{ fontSize: 22, fontWeight: 800, marginTop: 2 }}>{c.exercise}</div>
           <div style={{ fontSize: 13, color: t.textMuted, marginTop: 2 }}>{prettyDate(c.startDate!)} – {prettyDate(c.endDate!)} · Heaviest set wins. Log it under Log Exercises.</div>
           <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
             {c.leaderboard!.map((m, i) => (
-              <div key={m.userId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, background: i === 0 && m.best ? t.accentSoft : t.bgInput, border: `1px solid ${i === 0 && m.best ? t.accent : t.border}` }}>
+              <div key={m.userId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, background: i === 0 && m.best ? tint(t) : t.bgInput }}>
                 <div style={{ width: 22, fontWeight: 800, color: i === 0 && m.best ? t.accent : t.textMuted }}>{m.best ? i + 1 : "–"}</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700 }}>{m.userId === myId ? "You" : m.name}</div>

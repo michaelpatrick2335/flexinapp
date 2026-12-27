@@ -17,18 +17,18 @@ const config: CapacitorConfig = {
   ios: {
     contentInset: 'always',
     // Use the default WKWebView background so our dark UI doesn't flash white on load
-    backgroundColor: '#0a0a0a',
+    backgroundColor: '#0b1014',
   },
   plugins: {
     // Capacitor's SplashScreen plugin was painting a WHITE intermediate
     // screen (its default "Splash" image asset is white) between iOS
     // LaunchScreen and our React mount. We disable it entirely — our custom
     // dark LaunchScreen.storyboard now covers the full window until React
-    // is interactive, and our html/body/#root are already #0d0f1a.
+    // is interactive, and our html/body/#root are already #0b1014.
     SplashScreen: {
       launchShowDuration: 0,
       launchAutoHide: true,
-      backgroundColor: '#0d0f1a',
+      backgroundColor: '#0b1014',
       androidScaleType: 'CENTER_CROP',
       showSpinner: false,
       splashFullScreen: true,
@@ -36,7 +36,7 @@ const config: CapacitorConfig = {
     },
     StatusBar: {
       style: 'DARK',
-      backgroundColor: '#0a0a0a',
+      backgroundColor: '#0b1014',
     },
   },
 };

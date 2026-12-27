@@ -38,17 +38,17 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
         <button onClick={() => !isToday && setDate(addDays(date, 1))} aria-label="Next day" style={{ ...navBtn(t), opacity: isToday ? 0.3 : 1 }}>›</button>
       </div>
 
-      <Card style={{ marginTop: 14 }} glow>
+      <Card style={{ marginTop: 14 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontSize: 16, fontWeight: 700 }}>Protein</div>
-          <button onClick={() => setGoalOpen(true)} data-testid="nutrition-edit-goal" style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>Goal: {goal}g · Edit</button>
+          <button onClick={() => setGoalOpen(true)} data-testid="nutrition-edit-goal" style={{ background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>Goal: {goal}g · Edit</button>
         </div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 4 }}>
           <span style={{ fontSize: 48, fontWeight: 800, lineHeight: 1 }} data-testid="nutrition-protein">{tot.protein}</span>
           <span style={{ fontSize: 26, color: t.textMuted }}>/ {goal}g</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
-          <div style={{ flex: 1, height: 14, borderRadius: 7, background: t.bgInput, overflow: "hidden", border: `1px solid ${t.border}` }}>
+          <div style={{ flex: 1, height: 14, borderRadius: 7, background: t.bgInput, overflow: "hidden" }}>
             <div style={{ width: `${pct}%`, height: "100%", background: `linear-gradient(90deg, ${t.gradientFrom}, ${t.gradientTo})` }} />
           </div>
           <span style={{ fontWeight: 700, color: t.textMuted }}>{pct}%</span>
@@ -81,14 +81,14 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
       ) : (
         <div style={{ display: "grid", gap: 8 }}>
           {data.meals.map((m) => (
-            <button key={m.id} onClick={() => setEditor({ meal: m })} style={{ textAlign: "left", background: t.bgElevated, border: `1px solid ${t.border}`, borderRadius: 14, padding: "12px 14px", color: t.text, cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+            <button key={m.id} onClick={() => setEditor({ meal: m })} style={{ textAlign: "left", background: t.bgElevated, border: "none", borderRadius: 14, padding: "12px 14px", color: t.text, cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
               <span style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</div>
                 <div style={{ fontSize: 12, color: t.textMuted, marginTop: 2 }}>
                   {m.carbs}g carbs · {m.fat}g fat · {m.calories} cal{m.source === "ai" ? " · AI estimate" : ""}
                 </div>
               </span>
-              <span style={{ fontSize: 20, fontWeight: 800, color: t.accent, whiteSpace: "nowrap" }}>{m.protein}g</span>
+              <span style={{ fontSize: 20, fontWeight: 800, color: t.accentInk, whiteSpace: "nowrap" }}>{m.protein}g</span>
             </button>
           ))}
         </div>
@@ -104,7 +104,7 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
 }
 
 function navBtn(t: any): React.CSSProperties {
-  return { background: "transparent", border: `1px solid ${t.border}`, color: t.text, width: 32, height: 32, borderRadius: 16, fontSize: 18, cursor: "pointer", lineHeight: 1 };
+  return { background: t.bgElevated, border: "none", color: t.text, width: 32, height: 32, borderRadius: 16, fontSize: 18, cursor: "pointer", lineHeight: 1 };
 }
 
 export interface Draft { name: string; items: MealItem[]; source: "ai" | "manual"; notFood?: boolean }
@@ -245,7 +245,7 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
   return (
     <Sheet open={open} onClose={onClose} title={meal ? "Edit meal" : source === "ai" ? "Review your meal" : "Log a meal"}>
       {source === "ai" && (
-        <div style={{ fontSize: 13, color: t.textMuted, background: t.accentSoft, border: `1px solid ${t.border}`, borderRadius: 12, padding: "10px 12px", marginBottom: 12 }}>
+        <div style={{ fontSize: 13, color: t.textMuted, background: t.accentSoft, borderRadius: 12, padding: "10px 12px", marginBottom: 12 }}>
           These are AI estimates. Check the portions and numbers, then save.
         </div>
       )}
@@ -254,17 +254,17 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
       {itemMode ? (
         <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
           {items.map((it, i) => it.food ? (
-            <div key={i} data-testid="food-row" style={{ border: `1px solid ${t.border}`, borderRadius: 12, padding: "10px 6px 10px 12px", display: "flex", alignItems: "center", gap: 8 }}>
+            <div key={i} data-testid="food-row" style={{ background: t.bgInput, borderRadius: 12, padding: "10px 6px 10px 12px", display: "flex", alignItems: "center", gap: 8 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25 }}>{it.name}</div>
-                <div style={{ fontSize: 13, color: t.textMuted, marginTop: 2 }}>{it.portion} · <span style={{ color: t.accent, fontWeight: 700 }}>{gm(it.protein)}g protein</span></div>
+                <div style={{ fontSize: 13, color: t.textMuted, marginTop: 2 }}>{it.portion} · <span style={{ color: t.accentInk, fontWeight: 700 }}>{gm(it.protein)}g protein</span></div>
               </div>
               <button aria-label={`Less ${it.name}`} disabled={(it.qty || 0) <= it.food.step} onClick={() => setQty(i, (it.qty || 0) - it.food!.step)} style={{ ...stepBtn(t), opacity: (it.qty || 0) <= it.food.step ? 0.35 : 1 }}>−</button>
               <button aria-label={`More ${it.name}`} onClick={() => setQty(i, (it.qty || 0) + it.food!.step)} style={stepBtn(t)}>+</button>
               <button onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label={`Remove ${it.name}`} style={{ background: "transparent", border: "none", color: t.textDim, fontSize: 20, cursor: "pointer", padding: "6px 8px" }}>×</button>
             </div>
           ) : (
-            <div key={i} style={{ border: `1px solid ${t.border}`, borderRadius: 12, padding: 10 }}>
+            <div key={i} style={{ boxShadow: `inset 0 1px 0 ${t.border}`, padding: "12px 0" }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input value={it.name} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} style={{ ...inputStyle(t), padding: "9px 10px", fontWeight: 700 }} />
                 <button onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label="Remove item" style={{ background: "transparent", border: "none", color: t.textDim, fontSize: 20, cursor: "pointer" }}>×</button>
@@ -280,13 +280,13 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
               </div>
             </div>
           ))}
-          <button onClick={() => setItems([...items, { name: "Food", portion: "", protein: 0, carbs: 0, fat: 0, calories: 0 }])} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, cursor: "pointer", textAlign: "left", padding: 0 }}>+ Add a food by hand</button>
+          <button onClick={() => setItems([...items, { name: "Food", portion: "", protein: 0, carbs: 0, fat: 0, calories: 0 }])} style={{ background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, cursor: "pointer", textAlign: "left", padding: 0 }}>+ Add a food by hand</button>
           <div style={{ fontSize: 14, fontWeight: 700, color: t.text }}>
-            Total: <span style={{ color: t.accent }}>{Math.round(sum("protein"))}g protein</span> · {Math.round(sum("carbs"))}g carbs · {Math.round(sum("fat"))}g fat · {Math.round(sum("calories"))} cal
+            Total: <span style={{ color: t.accentInk }}>{Math.round(sum("protein"))}g protein</span> · {Math.round(sum("carbs"))}g carbs · {Math.round(sum("fat"))}g fat · {Math.round(sum("calories"))} cal
           </div>
         </div>
       ) : !byHand ? (
-        <button data-testid="meal-by-hand" onClick={() => setByHand(true)} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, fontSize: 15, cursor: "pointer", padding: "14px 2px 4px" }}>Enter numbers myself</button>
+        <button data-testid="meal-by-hand" onClick={() => setByHand(true)} style={{ background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, fontSize: 15, cursor: "pointer", padding: "14px 2px 4px" }}>Enter numbers myself</button>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 14 }}>
           {(["protein", "carbs", "fat", "calories"] as const).map((k) => (
@@ -311,7 +311,7 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
 
 const gm = (n: any) => { const v = Number(n) || 0; return v < 10 ? r1(v) : Math.round(v); };
 function stepBtn(t: any): React.CSSProperties {
-  return { width: 36, height: 36, flexShrink: 0, borderRadius: 10, border: `1px solid ${t.borderStrong}`, background: t.bgInput, color: t.text, fontSize: 20, fontWeight: 600, lineHeight: 1, cursor: "pointer" };
+  return { width: 36, height: 36, flexShrink: 0, borderRadius: 10, border: "none", background: t.bgElevated, color: t.text, fontSize: 20, fontWeight: 600, lineHeight: 1, cursor: "pointer" };
 }
 
 function FoodSearch({ onAdd, suggest }: { onAdd: (f: Food) => void; suggest: boolean }) {
@@ -326,7 +326,7 @@ function FoodSearch({ onAdd, suggest }: { onAdd: (f: Food) => void; suggest: boo
       {typed && !results.length ? (
         <div style={{ fontSize: 14, color: t.textMuted, padding: "12px 2px 0", lineHeight: 1.45 }}>No match for "{q.trim()}". Try a simpler word, or enter the numbers from the label.</div>
       ) : results.length > 0 && (
-        <div data-testid="food-results" style={{ marginTop: 8, maxHeight: 236, overflowY: "auto", WebkitOverflowScrolling: "touch", border: `1px solid ${t.border}`, borderRadius: 12 }}>
+        <div data-testid="food-results" style={{ marginTop: 8, maxHeight: 236, overflowY: "auto", WebkitOverflowScrolling: "touch", background: t.bgInput, borderRadius: 12 }}>
           {results.map((f, i) => (
             <button key={f.name} onClick={() => { onAdd(f); setQ(""); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "transparent", border: "none", borderTop: i ? `1px solid ${t.border}` : "none", color: t.text, textAlign: "left", cursor: "pointer" }}>
               <span style={{ flex: 1, minWidth: 0 }}>
@@ -334,7 +334,7 @@ function FoodSearch({ onAdd, suggest }: { onAdd: (f: Food) => void; suggest: boo
                 <span style={{ display: "block", fontSize: 12, color: t.textMuted, marginTop: 1 }}>{portionLabel(f, f.qty)}</span>
               </span>
               <span style={{ fontSize: 15, fontWeight: 800, whiteSpace: "nowrap" }}>{gm(f.protein * f.qty)}g</span>
-              <span aria-hidden style={{ color: t.accent, fontSize: 22, fontWeight: 600, lineHeight: 1 }}>+</span>
+              <span aria-hidden style={{ color: t.accentInk, fontSize: 22, fontWeight: 600, lineHeight: 1 }}>+</span>
             </button>
           ))}
         </div>

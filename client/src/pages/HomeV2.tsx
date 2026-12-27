@@ -2,7 +2,8 @@ import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
 import { api, homeKey, localDate, addDays, mondayOf, daysAgoLabel, prettyDate, typeName, WORKOUT_TYPES, type DayInfo, type HomePayload, type WeekPayload } from "@/lib/v2";
-import { Card, BellIcon, CameraIcon, Sheet } from "@/components/AppNav";
+import { Card, PinnedHeader, BellIcon, CameraIcon, Sheet } from "@/components/AppNav";
+import { tint } from "@/lib/theme";
 import { Logo } from "@/components/Logo";
 import { ChatIcon, PullToRefresh, SquadCard, StoryRow } from "@/components/Social";
 import { squadUnseen, useSquad, type Post } from "@/lib/squad";
@@ -64,7 +65,7 @@ export function HomeV2(p: HomeV2Props) {
       <div style={{ padding: 24, color: t.text, textAlign: "center", paddingTop: 120 }}>
         <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 8 }}>Couldn't load your home screen</div>
         <div style={{ color: t.textMuted, fontSize: 14, marginBottom: 18 }}>{(error as Error).message}</div>
-        <button onClick={() => refetch()} style={{ padding: "10px 22px", borderRadius: 12, border: `1px solid ${t.accent}`, background: "transparent", color: t.accent, fontWeight: 700 }}>Try again</button>
+        <button onClick={() => refetch()} style={{ padding: "10px 22px", borderRadius: 12, border: `1px solid ${t.accent}`, background: "transparent", color: t.accentInk, fontWeight: 700 }}>Try again</button>
       </div>
     );
   }
@@ -72,8 +73,7 @@ export function HomeV2(p: HomeV2Props) {
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "0 14px 100px", color: t.text }}>
       {/* Header: pinned to the top of the screen, logo on the left */}
-      <div data-testid="home-header" style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 20, background: t.bg }}>
-       <div style={{ maxWidth: 480, margin: "0 auto", padding: "max(env(safe-area-inset-top), 8px) 14px 4px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <PinnedHeader testId="home-header">
         <span style={{ marginLeft: -11, display: "flex" }}><Logo width={88} /></span>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <button aria-label="Notifications" data-testid="home-bell" onClick={() => setBellOpen(true)} style={headBtn}>
@@ -85,12 +85,10 @@ export function HomeV2(p: HomeV2Props) {
             {squadUnseen(squad.data) && <span style={dot(t)} />}
           </button>
         </div>
-       </div>
-      </div>
-      <div aria-hidden style={{ height: "calc(max(env(safe-area-inset-top), 8px) + 48px)" }} />
+      </PinnedHeader>
       <PullToRefresh onRefresh={() => Promise.all([refetch(), squad.refetch(), notif.refetch()])} />
       <StoryRow squad={squad.data} myName={data?.user.name || ""} myPic={data?.user.profilePic} onLog={p.onLog} onOpenSquad={p.onOpenSquad} onReply={p.onReply} />
-      <div style={{ margin: "0 -14px", padding: "14px 14px 12px", borderTop: `1px solid ${t.border}` }}>
+      <div style={{ margin: "0 -14px", padding: "6px 14px 12px" }}>
         <div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.3 }} data-testid="home-greeting">
           {greeting()}{firstName ? `, ${firstName}` : ""}.
         </div>
@@ -103,11 +101,11 @@ export function HomeV2(p: HomeV2Props) {
       {isLoading || !data ? (
         <div style={{ display: "grid", gap: 12, marginTop: 18 }}>
           {[96, 110, 300, 120].map((h, i) => (
-            <div key={i} style={{ height: h, borderRadius: 18, background: t.bgElevated, border: `1px solid ${t.border}`, opacity: 0.6 }} />
+            <div key={i} style={{ height: h, borderRadius: 14, background: t.bgElevated, opacity: 0.6 }} />
           ))}
         </div>
       ) : (
-        <div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 20 }}>
           <WeightCard data={data} onUpdate={p.onUpdateWeight} />
 
           {/* Your Week */}
@@ -122,7 +120,7 @@ export function HomeV2(p: HomeV2Props) {
                 {weekOffset < 0 && <button aria-label="Next week" onClick={() => setWeekOffset((o) => Math.min(0, o + 1))} style={arrowBtn(t)}>›</button>}
               </div>
               <div style={{ fontSize: 13, color: t.textMuted }} data-testid="week-count">
-                <span style={{ color: t.accent, fontWeight: 700 }}>{week?.count ?? 0} workout{week?.count === 1 ? "" : "s"}</span> {weekOffset === 0 ? "this week" : ""}
+                <span style={{ color: t.accentInk, fontWeight: 700 }}>{week?.count ?? 0} workout{week?.count === 1 ? "" : "s"}</span> {weekOffset === 0 ? "this week" : ""}
               </div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 5 }}>
@@ -133,7 +131,7 @@ export function HomeV2(p: HomeV2Props) {
                 const label = done || plan ? typeName((plan || d.workouts[0]).category, data.customWorkouts) : isToday ? "Today" : "";
                 const extra = (done ? d.workouts.length : d.planned?.length || 0) - 1;
                 return (
-                  <button key={d.date} type="button" data-testid={`week-day-${d.date}`} onClick={() => p.onOpenDay?.(d)} style={{ cursor: "pointer", color: "inherit", font: "inherit", borderRadius: 12, padding: "8px 2px", textAlign: "center", minWidth: 0, background: isToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${isToday ? t.accent : t.border}` }}>
+                  <button key={d.date} type="button" data-testid={`week-day-${d.date}`} onClick={() => p.onOpenDay?.(d)} style={{ cursor: "pointer", color: "inherit", font: "inherit", borderRadius: 12, padding: "8px 2px", textAlign: "center", minWidth: 0, background: isToday ? tint(t) : t.bgElevated, border: "none" }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: isToday ? t.text : t.textMuted }}>
                       {prettyDate(d.date, { weekday: "short" }).toUpperCase().slice(0, 3)}
                     </div>
@@ -167,7 +165,7 @@ export function HomeV2(p: HomeV2Props) {
                     key={w.key}
                     data-testid={`workout-card-${w.key}`}
                     onClick={() => p.onPickWorkout(w.key, w.name)}
-                    style={{ textAlign: "left", padding: "13px 12px", borderRadius: 14, cursor: "pointer", background: doneToday ? t.accentSoft : t.bgInput, border: `1.5px solid ${doneToday ? t.accent : t.border}`, color: t.text, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}
+                    style={{ textAlign: "left", padding: "13px 12px", borderRadius: 14, cursor: "pointer", background: doneToday ? tint(t) : t.bgElevated, border: "none", color: t.text, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}
                   >
                     <span style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 17, fontWeight: 800 }}>{w.name}</div>
@@ -180,9 +178,9 @@ export function HomeV2(p: HomeV2Props) {
               <button
                 data-testid="workout-card-custom"
                 onClick={p.onPickCustom}
-                style={{ textAlign: "left", padding: "13px 12px", borderRadius: 14, cursor: "pointer", background: t.bgInput, border: `1.5px dashed ${t.borderStrong}`, color: t.text, display: "flex", alignItems: "center", gap: 10 }}
+                style={{ textAlign: "left", padding: "13px 12px", borderRadius: 14, cursor: "pointer", background: t.bgElevated, border: "none", color: t.text, display: "flex", alignItems: "center", gap: 10 }}
               >
-                <span style={{ fontSize: 26, color: t.accent, fontWeight: 300, lineHeight: 1 }}>+</span>
+                <span style={{ fontSize: 26, color: t.accentInk, fontWeight: 300, lineHeight: 1 }}>+</span>
                 <span>
                   <div style={{ fontSize: 17, fontWeight: 800 }}>Custom</div>
                   <div style={{ fontSize: 13, color: t.textMuted, marginTop: 2 }}>{data.customWorkouts.length ? `${data.customWorkouts.length} saved` : "Create your own"}</div>
@@ -242,14 +240,14 @@ function WeightCard({ data, onUpdate }: { data: HomePayload; onUpdate: () => voi
   }, [pts]);
   const ch = w.change;
   return (
-    <Card flat style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 12px 14px 16px" }}>
+    <Card style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 12px 14px 16px" }}>
       <div style={{ flex: "0 1 auto", minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 700 }}>Current Weight</div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 5, marginTop: 2 }} data-testid="home-weight">
           <span style={{ fontSize: 38, fontWeight: 800, lineHeight: 1.05 }}>{w.current != null ? Math.round(w.current * 10) / 10 : "—"}</span>
           <span style={{ fontSize: 22, color: t.textMuted }}>lbs</span>
         </div>
-        <div style={{ fontSize: 12, color: t.accent, marginTop: 2, fontWeight: 600, maxWidth: 150, lineHeight: 1.3 }}>
+        <div style={{ fontSize: 12, color: t.accentInk, marginTop: 2, fontWeight: 600, maxWidth: 150, lineHeight: 1.3 }}>
           {ch == null ? (w.current == null ? "Add your first weigh-in" : "First check-in logged") : ch === 0 ? "No change since last check-in" : `${ch < 0 ? "↓" : "↑"} ${Math.abs(ch)} lbs since last check-in`}
         </div>
       </div>
@@ -262,7 +260,7 @@ function WeightCard({ data, onUpdate }: { data: HomePayload; onUpdate: () => voi
           </svg>
         )}
       </div>
-      <button data-testid="home-update-weight" onClick={onUpdate} style={{ flex: "0 0 auto", padding: "9px 10px", borderRadius: 12, cursor: "pointer", background: t.accentSoft, color: t.text, border: `1.5px solid ${t.accent}`, fontWeight: 700, fontSize: 13, lineHeight: 1.2, whiteSpace: "nowrap" }}>
+      <button data-testid="home-update-weight" onClick={onUpdate} style={{ flex: "0 0 auto", padding: "9px 10px", borderRadius: 12, cursor: "pointer", background: t.bgInput, color: t.text, border: "none", fontWeight: 700, fontSize: 13, lineHeight: 1.2, whiteSpace: "nowrap" }}>
         Update<br />Weight
       </button>
     </Card>
@@ -274,7 +272,7 @@ function ProteinCard({ data, onScan, onOpen }: { data: HomePayload; onScan: () =
   const n = data.nutrition;
   const pct = n.proteinGoal ? Math.min(100, Math.round((n.protein / n.proteinGoal) * 100)) : 0;
   return (
-    <Card flat style={{ display: "flex", gap: 12, alignItems: "stretch", flexWrap: "wrap" }}>
+    <Card style={{ display: "flex", gap: 12, alignItems: "stretch", flexWrap: "wrap" }}>
       <div onClick={onOpen} style={{ flex: "1 1 170px", cursor: "pointer", minWidth: 0 }}>
         <div style={{ fontSize: 16, fontWeight: 700 }}>Today's Protein</div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginTop: 2 }} data-testid="home-protein">
@@ -282,7 +280,7 @@ function ProteinCard({ data, onScan, onOpen }: { data: HomePayload; onScan: () =
           <span style={{ fontSize: 24, color: t.textMuted }}>/ {n.proteinGoal}g</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
-          <div style={{ flex: 1, height: 12, borderRadius: 6, background: t.bgInput, overflow: "hidden", border: `1px solid ${t.border}` }}>
+          <div style={{ flex: 1, height: 12, borderRadius: 6, background: t.bgInput, overflow: "hidden" }}>
             <div style={{ width: `${pct}%`, height: "100%", borderRadius: 6, background: `linear-gradient(90deg, ${t.gradientFrom}, ${t.gradientTo})` }} />
           </div>
           <span style={{ fontSize: 14, color: t.textMuted, fontWeight: 600 }}>{pct}%</span>
@@ -297,7 +295,7 @@ function ProteinCard({ data, onScan, onOpen }: { data: HomePayload; onScan: () =
             </div>
           ))}
         </div>
-        <button data-testid="home-scan-meal" onClick={onScan} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px 12px", borderRadius: 12, cursor: "pointer", background: t.accentSoft, color: t.text, border: `1.5px solid ${t.accent}`, fontWeight: 700, fontSize: 15 }}>
+        <button data-testid="home-scan-meal" onClick={onScan} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px 12px", borderRadius: 12, cursor: "pointer", background: t.bgInput, color: t.text, border: "none", fontWeight: 700, fontSize: 15 }}>
           <CameraIcon color={t.text} /> Scan Meal
         </button>
       </div>

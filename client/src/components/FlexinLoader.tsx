@@ -9,7 +9,7 @@ export function FlexinLoader(_: { text?: string } = {}) {
     <div
       style={{
         minHeight: "100dvh",
-        background: "#0d0f1a",
+        background: "#0b1014",
       }}
     />
   );

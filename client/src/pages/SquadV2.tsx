@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
+import { tint } from "@/lib/theme";
 import { api } from "@/lib/v2";
 import { queryClient } from "@/lib/queryClient";
 import { markSquadSeen, useSquad, type Post } from "@/lib/squad";
-import { Card, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
+import { Card, PinnedHeader, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
 import { SquadFeed } from "@/components/SquadFeed";
 import { Avatar, PostMenu, PullToRefresh } from "@/components/Social";
 import { SquadChallenge } from "@/components/SquadChallenge";
@@ -27,6 +28,9 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
   const [switching, setSwitching] = useState<number | null>(null);
   /** Posts, chat and challenge together. */
   const refresh = () => Promise.all([refetch(), queryClient.invalidateQueries({ predicate: (q) => ["v2-chat", "v2-challenge"].includes(String(q.queryKey[0])) })]);
+
+  const challengeRef = useRef<HTMLDivElement>(null);
+  const toChallenge = () => challengeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   async function switchTo(id: number) {
     if (switching) return;
@@ -68,21 +72,25 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
   }
 
   return (
-    <div style={{ maxWidth: 480, margin: "0 auto", padding: "max(env(safe-area-inset-top), 14px) 14px 120px", color: t.text }}>
-      <PullToRefresh onRefresh={refresh} />
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
-        <div style={{ fontSize: 25, fontWeight: 800, letterSpacing: -0.4 }}>Squad</div>
+    <div style={{ maxWidth: 480, margin: "0 auto", padding: "0 14px 120px", color: t.text, overflowAnchor: "none" }}>
+      {/* Header: stays put while the page scrolls underneath */}
+      <PinnedHeader testId="squad-header">
+        <button type="button" aria-label="Squad, back to top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} style={{ padding: "6px 0", background: "transparent", border: "none", color: t.text, font: "inherit", fontSize: 25, fontWeight: 800, letterSpacing: -0.4, cursor: "pointer" }}>Squad</button>
         {data?.active && (
-          <button onClick={() => setSheet("invite")} data-testid="squad-invite" style={{ padding: "8px 14px", borderRadius: 12, border: `1.5px solid ${t.accent}`, background: t.accentSoft, color: t.text, fontWeight: 700, cursor: "pointer" }}>Invite</button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={toChallenge} data-testid="squad-to-challenge" style={headBtn(t)}>PR Challenge</button>
+            <button onClick={() => setSheet("invite")} data-testid="squad-invite" style={headBtn(t)}>Invite</button>
+          </div>
         )}
-      </div>
+      </PinnedHeader>
+      <PullToRefresh onRefresh={refresh} />
 
       {/* Squad switcher */}
-      <div className="no-bar" style={{ display: "flex", gap: 8, overflowX: "auto", margin: "12px -14px 0", padding: "0 14px 2px" }}>
+      <div className="no-bar" style={{ display: "flex", gap: 8, overflowX: "auto", margin: "4px -14px 0", padding: "0 14px 2px" }}>
         {data?.groups.map((g) => {
           const on = g.id === (switching ?? data.active?.id);
           return (
-            <button key={g.id} onClick={() => switchTo(g.id)} style={{ flex: "0 0 auto", padding: "8px 14px", borderRadius: 20, cursor: "pointer", border: `1.5px solid ${on ? t.accent : t.border}`, background: on ? t.accentSoft : t.bgElevated, color: t.text, fontWeight: on ? 800 : 600, fontSize: 14 }}>
+            <button key={g.id} onClick={() => switchTo(g.id)} style={{ flex: "0 0 auto", padding: "8px 14px", borderRadius: 12, cursor: "pointer", border: "none", background: on ? tint(t) : t.bgElevated, color: t.text, fontWeight: on ? 800 : 600, fontSize: 14 }}>
               {g.name} <span style={{ color: t.textMuted, fontWeight: 500 }}>· {g.memberCount}</span>
             </button>
           );
@@ -114,11 +122,15 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
             onBlocked={() => refetch()}
           />
 
+          {/* PR challenge */}
+          <div ref={challengeRef} style={{ fontSize: 17, fontWeight: 800, margin: "6px 2px 0", scrollMarginTop: "calc(max(env(safe-area-inset-top), 8px) + 60px)" }}>PR Challenge</div>
+          <SquadChallenge key={`c${data.active.id}`} groupId={data.active.id} myId={me?.id} toast={toast} />
+
           {/* Weekly consistency */}
-          <Card flat>
+          <Card>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
               <div style={{ fontSize: 17, fontWeight: 800 }}>This week</div>
-              <div style={{ fontSize: 13, color: t.textMuted }}><span style={{ color: t.accent, fontWeight: 700 }}>{data.squadWeekTotal ?? 0}</span> squad workouts</div>
+              <div style={{ fontSize: 13, color: t.textMuted }}><span style={{ color: t.accentInk, fontWeight: 700 }}>{data.squadWeekTotal ?? 0}</span> squad workouts</div>
             </div>
             <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
               {data.members.map((m) => (
@@ -132,7 +144,7 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
                   </div>
                   <div style={{ display: "flex", gap: 3 }}>
                     {Array.from({ length: 7 }, (_, i) => (
-                      <span key={i} style={{ width: 8, height: 18, borderRadius: 3, background: i < m.weekCount ? t.accent : t.bgInput, border: `1px solid ${i < m.weekCount ? t.accent : t.border}` }} />
+                      <span key={i} style={{ width: 8, height: 18, borderRadius: 3, background: i < m.weekCount ? t.accent : t.bgInput }} />
                     ))}
                   </div>
                   <div style={{ width: 22, textAlign: "right", fontWeight: 800 }}>{m.weekCount}</div>
@@ -141,25 +153,21 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
             </div>
           </Card>
 
-          {/* PR challenge */}
-          <div style={{ fontSize: 17, fontWeight: 800, margin: "6px 2px 0" }}>PR Challenge</div>
-          <SquadChallenge key={`c${data.active.id}`} groupId={data.active.id} myId={me?.id} toast={toast} />
-
           {/* Accountability reminders */}
           {data.reminders.length > 0 && (
-            <Card flat>
+            <Card>
               <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 8 }}>Check in on your squad</div>
               {data.reminders.map((r) => (
                 <div key={r.memberId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "8px 0" }}>
                   <div style={{ fontSize: 14, color: t.text }}>{r.text}</div>
-                  <button onClick={() => encourage(r.memberId, r.name)} style={{ flex: "0 0 auto", padding: "7px 12px", borderRadius: 10, border: `1.5px solid ${t.accent}`, background: "transparent", color: t.accent, fontWeight: 700, cursor: "pointer", fontSize: 13 }}>Encourage</button>
+                  <button onClick={() => encourage(r.memberId, r.name)} style={{ flex: "0 0 auto", padding: "7px 12px", borderRadius: 10, border: "none", background: t.bgInput, color: t.text, fontWeight: 700, cursor: "pointer", fontSize: 13 }}>Encourage</button>
                 </div>
               ))}
             </Card>
           )}
 
           {/* Sharing + blocked */}
-          <Card flat>
+          <Card>
             <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
               <span>
                 <div style={{ fontWeight: 700, fontSize: 15 }}>Share weight loss with my squads</div>
@@ -180,7 +188,7 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
                 {data.blocked.map((id) => (
                   <div key={id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 0", fontSize: 14 }}>
                     <span>{data.members.find((m) => m.id === id)?.name || "Member"}</span>
-                    <button onClick={() => unblock(id)} style={{ background: "transparent", border: "none", color: t.accent, fontWeight: 700, cursor: "pointer" }}>Unblock</button>
+                    <button onClick={() => unblock(id)} style={{ background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, cursor: "pointer" }}>Unblock</button>
                   </div>
                 ))}
               </div>
@@ -202,13 +210,14 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
       </Sheet>
       <Sheet open={sheet === "invite"} onClose={() => setSheet(null)} title="Invite to your squad">
         <div style={{ fontSize: 14, color: t.textMuted }}>Share this code with friends. They enter it under Squad → Join with code.</div>
-        <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: 6, textAlign: "center", margin: "16px 0", color: t.accent }}>{data?.active?.joinCode}</div>
+        <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: 6, textAlign: "center", margin: "16px 0", color: t.accentInk }}>{data?.active?.joinCode}</div>
         <PrimaryButton onClick={share}>Share invite</PrimaryButton>
       </Sheet>
     </div>
   );
 }
 
+const headBtn = (t: any): React.CSSProperties => ({ height: 38, padding: "0 13px", borderRadius: 11, border: "none", background: t.bgElevated, color: t.text, fontWeight: 700, fontSize: 14, cursor: "pointer", whiteSpace: "nowrap" });
 function chip(t: any): React.CSSProperties {
-  return { flex: "0 0 auto", padding: "8px 14px", borderRadius: 20, cursor: "pointer", border: `1.5px dashed ${t.borderStrong}`, background: "transparent", color: t.accent, fontWeight: 700, fontSize: 14 };
+  return { flex: "0 0 auto", padding: "8px 14px", borderRadius: 12, cursor: "pointer", border: "none", background: t.bgElevated, color: t.accentInk, fontWeight: 700, fontSize: 14 };
 }
