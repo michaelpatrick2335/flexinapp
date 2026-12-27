@@ -4,6 +4,7 @@ import { useHashLocation } from "wouter/use-hash-location";
 import { useQuery } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
 import { Clipboard } from "@capacitor/clipboard";
+import { getPendingCode, setPendingCode } from "@/lib/squadCode";
 import { queryClient, getQueryFn, getUserEmail, setUserEmail, clearUserEmail, hasPickedExperience, hasFreshSession } from "@/lib/queryClient";
 import { clearCustomExercisesForCurrentUser } from "@/lib/custom-breath-exercises";
 import { Welcome } from "@/pages/Welcome";
@@ -68,7 +69,7 @@ function AppContent() {
       const params = new URLSearchParams(window.location.search);
       const code = params.get("join");
       if (code && /^[A-Z0-9]{4,10}$/i.test(code)) {
-        localStorage.setItem("flexin_pending_join_code", code.toUpperCase());
+        setPendingCode(code.toUpperCase());
       }
     } catch {}
 
@@ -90,16 +91,16 @@ function AppContent() {
 
     // Clipboard handoff: on iOS first-launch, the user may have tapped a
     // /join/CODE link before installing the app. join.html copies the code
-    // as "FLEXIN-TRIBE:CODE" to the system clipboard. Read it here so we can
-    // auto-join after they finish paying.
+    // as "FLEXIN-SQUAD:CODE" to the system clipboard. Read it here so it
+    // fills in on the signup page and joins once the account exists.
     if (Capacitor.isNativePlatform()) {
       (async () => {
         try {
           const { value } = await Clipboard.read();
           if (value && typeof value === "string") {
-            const m = value.trim().match(/^FLEXIN-TRIBE:([A-Z0-9]{4,10})$/i);
+            const m = value.trim().match(/^FLEXIN-(?:SQUAD|TRIBE):([A-Z0-9]{4,10})$/i);
             if (m) {
-              localStorage.setItem("flexin_pending_join_code", m[1].toUpperCase());
+              setPendingCode(m[1].toUpperCase());
               // Clear the clipboard so we don't re-process on subsequent launches.
               try { await Clipboard.write({ string: "" }); } catch {}
             }
@@ -144,6 +145,9 @@ function AppContent() {
     const apiBase = Capacitor.isNativePlatform() ? "https://www.flexinfitapp.com" : "";
     const headers = { "Content-Type": "application/json", "x-user-email": email };
 
+    // Show the new squad right away on Home and Squad.
+    const refreshSquads = () => queryClient.invalidateQueries({ predicate: (q) => ["v2-home", "v2-squad"].includes(String(q.queryKey[0])) });
+
     (async () => {
       // 1. Try the server-side stashed code (web signup path).
       if (user.pendingJoinCode) {
@@ -154,13 +158,14 @@ function AppContent() {
             // Server-side code consumed — we're done. Clear the LS code too
             // in case both were set, so we don't double-join.
             localStorage.removeItem("flexin_pending_join_code");
+            refreshSquads();
             return;
           }
         } catch {}
       }
 
       // 2. Fall back to localStorage code (universal link / clipboard path).
-      const lsCode = localStorage.getItem("flexin_pending_join_code");
+      const lsCode = getPendingCode();
       if (!lsCode) return;
       try {
         const r = await fetch(`${apiBase}/api/groups/join`, {
@@ -169,6 +174,7 @@ function AppContent() {
         if (r.ok || r.status === 409) {
           localStorage.removeItem("flexin_pending_join_code");
           queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+          refreshSquads();
         } else if (r.status === 404) {
           localStorage.removeItem("flexin_pending_join_code");
         }

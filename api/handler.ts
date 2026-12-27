@@ -493,6 +493,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const path = url.split("?")[0].replace(/^\/api/, "");
   const method = req.method || "GET";
 
+  // GET /api/app-store: is Flexin on the App Store yet, and where. The website's
+  // buttons use this, so they start working by themselves the day it's approved.
+  if (path === "/app-store" && method === "GET") {
+    let appUrl: string | null = null;
+    try {
+      const r = await fetch("https://itunes.apple.com/lookup?bundleId=com.flexinapp.fitness&country=us", { signal: AbortSignal.timeout(4000) });
+      const link = r.ok ? ((await r.json()) as any)?.results?.[0]?.trackViewUrl : null;
+      if (typeof link === "string" && link.startsWith("https://apps.apple.com/")) appUrl = link;
+    } catch {}
+    res.setHeader("Cache-Control", "public, s-maxage=600, stale-while-revalidate=3600");
+    return res.status(200).json({ live: !!appUrl, url: appUrl });
+  }
+
   const pool = makePool();
   try {
     await ensureTables(pool);
@@ -1666,7 +1679,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!code) return res.status(400).json({ error: "Code required" });
       const row = await getOrCreate(pool, email);
       const gr = await pool.query("SELECT * FROM groups WHERE join_code = $1", [code]);
-      if (gr.rows.length === 0) return res.status(404).json({ error: "Invalid invite code" });
+      if (gr.rows.length === 0) return res.status(404).json({ error: "That squad code didn't work. Check it and try again." });
       const group = gr.rows[0];
       const before = await pool.query(
         "SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2",

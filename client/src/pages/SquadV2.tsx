@@ -1,3 +1,5 @@
+import { Logo } from "@/components/Logo";
+import { parseSquadCode } from "@/lib/squadCode";
 import React, { useEffect, useRef, useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
 import { tint } from "@/lib/theme";
@@ -64,10 +66,10 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
   async function share() {
     if (!data?.active) return;
     const link = `https://www.flexinfitapp.com/join/${data.active.joinCode}`;
-    const text = `Join my squad "${data.active.name}" on Flexin. Code: ${data.active.joinCode}`;
+    // Link only, so Messages shows the card with the Flexin logo and "JOIN Flexin Squad".
     try {
-      if ((navigator as any).share) await (navigator as any).share({ title: "Join my Flexin squad", text, url: link });
-      else { await navigator.clipboard.writeText(`${text}\n${link}`); toast("Invite copied"); }
+      if ((navigator as any).share) await (navigator as any).share({ title: "JOIN Flexin Squad", url: link });
+      else { await navigator.clipboard.writeText(link); toast("Invite link copied"); }
     } catch {}
   }
 
@@ -104,9 +106,9 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
       ) : !data?.active ? (
         <Card style={{ marginTop: 16, textAlign: "center", padding: 24 }}>
           <div style={{ fontSize: 19, fontWeight: 800 }}>Train with your people</div>
-          <div style={{ fontSize: 14, color: t.textMuted, margin: "8px 0 18px", lineHeight: 1.5 }}>Create a squad and invite friends, or join one with an invite code. You'll see each other's workouts, PRs, and weekly consistency.</div>
+          <div style={{ fontSize: 14, color: t.textMuted, margin: "8px 0 18px", lineHeight: 1.5 }}>Create a squad and invite friends, or join one with a squad code. You'll see each other's workouts, PRs, and weekly consistency.</div>
           <PrimaryButton onClick={() => setSheet("create")}>Create a squad</PrimaryButton>
-          <GhostButton onClick={() => setSheet("join")} style={{ marginTop: 10 }}>Join with a code</GhostButton>
+          <GhostButton onClick={() => setSheet("join")} style={{ marginTop: 10 }}>Join with a squad code</GhostButton>
         </Card>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, marginTop: 14, opacity: switching ? 0.45 : 1, transition: "opacity 0.15s ease" }}>
@@ -204,13 +206,18 @@ export function SquadV2({ toast, replyTo }: { toast: (m: string) => void; replyT
         <PrimaryButton onClick={create} disabled={busy || !nameDraft.trim()} style={{ marginTop: 14 }}>{busy ? "Creating…" : "Create squad"}</PrimaryButton>
       </Sheet>
       <Sheet open={sheet === "join"} onClose={() => setSheet(null)} title="Join a squad">
-        <input value={codeDraft} onChange={(e) => setCodeDraft(e.target.value.toUpperCase())} placeholder="Invite code" maxLength={12} style={{ ...inputStyle(t), letterSpacing: 3, fontWeight: 800, textAlign: "center" }} data-testid="squad-code-input" />
+        <input value={codeDraft} onChange={(e) => setCodeDraft(parseSquadCode(e.target.value))} placeholder="Squad code" style={{ ...inputStyle(t), letterSpacing: 3, fontWeight: 800, textAlign: "center" }} data-testid="squad-code-input" />
         {err && <div style={{ color: "#ff5a6a", fontSize: 13, marginTop: 8 }}>{err}</div>}
         <PrimaryButton onClick={join} disabled={busy || !codeDraft.trim()} style={{ marginTop: 14 }}>{busy ? "Joining…" : "Join"}</PrimaryButton>
       </Sheet>
       <Sheet open={sheet === "invite"} onClose={() => setSheet(null)} title="Invite to your squad">
-        <div style={{ fontSize: 14, color: t.textMuted }}>Share this code with friends. They enter it under Squad → Join with code.</div>
-        <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: 6, textAlign: "center", margin: "16px 0", color: t.accentInk }}>{data?.active?.joinCode}</div>
+        <div style={{ textAlign: "center" }}>
+          <Logo width={190} />
+          <div style={{ fontSize: 22, fontWeight: 800, marginTop: 6 }}>JOIN Flexin Squad</div>
+          <div style={{ fontSize: 14, color: t.textMuted, marginTop: 14 }}>Squad code for {data?.active?.name}</div>
+        </div>
+        <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: 6, textAlign: "center", margin: "4px 0 12px", color: t.accentInk }}>{data?.active?.joinCode}</div>
+        <div style={{ fontSize: 13, color: t.textMuted, textAlign: "center", margin: "0 0 16px", lineHeight: 1.45 }}>New friends add this code when they create their account. If they already have Flexin, they tap Squad, then Join with code.</div>
         <PrimaryButton onClick={share}>Share invite</PrimaryButton>
       </Sheet>
     </div>

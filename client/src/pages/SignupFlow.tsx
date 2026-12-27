@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
 import { Logo } from "@/components/Logo";
+import { API_BASE } from "@/lib/queryClient";
+import { getPendingCode, setPendingCode, onPendingCode, parseSquadCode } from "@/lib/squadCode";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Simple signup (no avatars):
@@ -34,7 +36,7 @@ function Shell({ onBack, step, children }: { onBack?: () => void; step?: number;
   );
 }
 
-function Field({ label, id, ...rest }: { label: string; id: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+function Field({ label, id, style, ...rest }: { label: string; id: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   const t = useTheme();
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, flex: 1 }}>
@@ -42,7 +44,7 @@ function Field({ label, id, ...rest }: { label: string; id: string } & React.Inp
       <input
         id={id}
         {...rest}
-        style={{ background: t.bgElevated, border: `1px solid ${rest.value ? t.accent : t.borderStrong}`, borderRadius: 14, padding: "14px 16px", fontSize: 16, color: t.text, outline: "none", width: "100%", fontFamily: "inherit", minHeight: 52, boxSizing: "border-box" }}
+        style={{ background: t.bgElevated, border: `1px solid ${rest.value ? t.accent : t.borderStrong}`, borderRadius: 14, padding: "14px 16px", fontSize: 16, color: t.text, outline: "none", width: "100%", fontFamily: "inherit", minHeight: 52, boxSizing: "border-box", ...style }}
       />
     </div>
   );
@@ -75,11 +77,39 @@ export function SignupName({ initial, onContinue, onBack, onLogIn }: {
   const [last, setLast] = useState(initial.last);
   const [email, setEmail] = useState(initial.email);
   const [err, setErr] = useState("");
-  const submit = (e: React.FormEvent) => {
+  // Squad code: fills itself in when the person came from an invite link.
+  const [code, setCode] = useState(getPendingCode);
+  const [squadName, setSquadName] = useState("");
+  const [checking, setChecking] = useState(false);
+  useEffect(() => onPendingCode(() => { const c = getPendingCode(); if (c) setCode(c); }), []);
+  /** Squad name, "" when the code is wrong, null when we couldn't check. */
+  const lookup = async (c: string): Promise<string | null> => {
+    try {
+      const r = await fetch(`${API_BASE}/api/groups/lookup/${encodeURIComponent(c)}`);
+      if (r.status === 404) return "";
+      return r.ok ? (await r.json()).name || "your squad" : null;
+    } catch { return null; }
+  };
+  useEffect(() => {
+    setSquadName("");
+    if (code.length < 6) return;
+    let live = true;
+    const id = window.setTimeout(() => lookup(code).then((n) => { if (live && n) setSquadName(n); }), 250);
+    return () => { live = false; window.clearTimeout(id); };
+  }, [code]);
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checking) return;
     const f = first.trim(), l = last.trim(), m = email.trim().toLowerCase();
     if (!f || !l) return setErr("Enter your first and last name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)) return setErr("Enter a valid email address.");
+    if (code && !squadName) {
+      setChecking(true);
+      const n = await lookup(code);
+      setChecking(false);
+      if (n === "") return setErr("That squad code didn't work. Check it, or leave it blank and add it later.");
+    }
+    setPendingCode(code);
     onContinue({ first: f.slice(0, 30), last: l.slice(0, 30), email: m });
   };
   return (
@@ -91,8 +121,10 @@ export function SignupName({ initial, onContinue, onBack, onLogIn }: {
           <Field label="Last name" id="su-last" data-testid="input-last-name" autoComplete="family-name" value={last} onChange={(e) => { setLast(e.target.value); setErr(""); }} placeholder="Last" maxLength={30} />
         </div>
         <Field label="Email" id="su-email" data-testid="input-email" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} placeholder="you@example.com" />
+        <Field label="Squad code (optional)" id="su-code" data-testid="input-squad-code" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={code} onChange={(e) => { setCode(parseSquadCode(e.target.value)); setErr(""); }} placeholder="Got a code? Add it here" style={code ? { letterSpacing: 3, fontWeight: 800 } : undefined} />
+        {squadName && <div data-testid="squad-code-ok" style={{ fontSize: "0.9rem", color: t.textMuted, marginTop: -6 }}>You'll join <strong style={{ color: t.text }}>{squadName}</strong>.</div>}
         <ErrorBox msg={err} />
-        <button type="submit" className="btn-primary-theme" data-testid="button-continue" style={{ fontSize: "1.05rem", fontWeight: 600, marginTop: 8 }}>Continue</button>
+        <button type="submit" className="btn-primary-theme" data-testid="button-continue" style={{ fontSize: "1.05rem", fontWeight: 600, marginTop: 8 }}>{checking ? "Checking code…" : "Continue"}</button>
       </form>
       <div style={{ marginTop: "auto", textAlign: "center", paddingTop: 24, zIndex: 1 }}>
         <p style={{ color: t.textMuted, fontSize: "0.72rem", lineHeight: 1.5, margin: "0 auto 12px", maxWidth: 330 }}>

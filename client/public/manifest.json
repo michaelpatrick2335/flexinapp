@@ -5,18 +5,18 @@
   "start_url": "/app/",
   "scope": "/app/",
   "display": "standalone",
-  "background_color": "#0d0f1a",
-  "theme_color": "#0d0f1a",
+  "background_color": "#0b1014",
+  "theme_color": "#0b1014",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "https://www.flexinapp.com/app/flexin_icon_192.png",
-      "sizes": "192x192",
+      "src": "/flexin-app-icon.png",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "https://www.flexinapp.com/app/flexin_icon_512.png",
+      "src": "/flexin-app-icon.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
