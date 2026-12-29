@@ -420,21 +420,28 @@ async function scanMealOpenAI(imageDataUrl: string) {
 }
 
 // ── Squad (real groups) ─────────────────────────────────────────────────────
-function activityText(type: string, payload: any, name: string, createdAt?: string): string {
+// Workout posts read "Squat, Leg Press · Dec 29". Quick logs have no exercises,
+// so they use the muscle group: "Legs · Dec 29".
+const MUSCLE: Record<string, string> = { chest: "Chest", back: "Back", legs: "Legs", shoulders: "Shoulders", arms: "Arms", fullbody: "Full Body", cardio: "Cardio" };
+/** Exercise names saved on the workout behind a squad post (alias a = group_activity). */
+const ACTIVITY_NAMES_SQL = "(SELECT w.exercise_names FROM workouts w WHERE w.user_id = a.user_id AND w.id::text = a.payload->>'workoutId')";
+function workoutTitle(payload: any, names?: unknown): string {
+  const list = (Array.isArray(names) ? names : []).filter((n): n is string => typeof n === "string" && !!n.trim());
+  if (!list.length) return MUSCLE[payload?.category] || (payload?.label && payload.label !== "a workout" ? payload.label : "Workout");
+  // Keep it to one short line so the date always fits.
+  let out = list[0], used = 1;
+  while (used < list.length && `${out}, ${list[used]}`.length <= 22) out += `, ${list[used++]}`;
+  return used < list.length ? `${out} +${list.length - used}` : out;
+}
+function postDate(d: any): string {
+  const day = typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + "T12:00:00Z") : new Date(d || Date.now());
+  return day.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+function activityText(type: string, payload: any, name: string, createdAt?: any, names?: unknown): string {
   const first = (name || "Someone").split(" ")[0];
   switch (type) {
-    case "workout_complete": {
-      const label = payload?.label || "a workout";
-      // Logged for an earlier day (backfill) — say which day.
-      if (payload?.localDate && createdAt) {
-        const posted = new Date(createdAt).toISOString().slice(0, 10);
-        if (daysBetween(payload.localDate, posted) >= 2) {
-          const d = new Date(payload.localDate + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-          return `${first} logged ${label} for ${d}`;
-        }
-      }
-      return `${first} completed ${label}`;
-    }
+    case "workout_complete":
+      return `${first} ${workoutTitle(payload, names)} · ${postDate(payload?.localDate || createdAt)}`;
     case "weight_loss":
       return `${first} is down ${payload?.lost} lbs since their last check-in`;
     case "protein_goal":
@@ -495,7 +502,7 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
     };
   });
   const actRes = await pool.query(
-    `SELECT a.id, a.group_id, a.user_id, a.activity_type, a.payload, a.created_at, u.name,
+    `SELECT a.id, a.group_id, a.user_id, a.activity_type, a.payload, a.created_at, u.name, ${ACTIVITY_NAMES_SQL} AS names,
             COALESCE((SELECT json_agg(json_build_object('icon', r.icon, 'userId', r.user_id)) FROM activity_reactions r WHERE r.activity_id = a.id), '[]') AS reactions
        FROM group_activity a JOIN users u ON u.id = a.user_id
       WHERE a.group_id = $1 AND a.activity_type = ANY($2)
@@ -509,7 +516,7 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
       userId: a.user_id,
       name: a.name || "Member",
       type: a.activity_type,
-      text: activityText(a.activity_type, a.payload, a.name, a.created_at),
+      text: activityText(a.activity_type, a.payload, a.name, a.created_at, a.names),
       createdAt: a.created_at,
       reactions: a.reactions,
   });
@@ -534,7 +541,7 @@ async function squadPayload(c: Ctx, uid: number, today: string) {
   }));
   const storyRows = (
     await pool.query(
-      `SELECT a.id, a.group_id, a.user_id, a.activity_type, a.payload, a.created_at, u.name,
+      `SELECT a.id, a.group_id, a.user_id, a.activity_type, a.payload, a.created_at, u.name, ${ACTIVITY_NAMES_SQL} AS names,
               COALESCE((SELECT json_agg(json_build_object('icon', r.icon, 'userId', r.user_id)) FROM activity_reactions r WHERE r.activity_id = a.id), '[]') AS reactions
          FROM group_activity a JOIN users u ON u.id = a.user_id
         WHERE a.group_id = ANY($1) AND a.activity_type = ANY($2) AND a.created_at > NOW() - INTERVAL '24 hours'
@@ -1214,7 +1221,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     if (method === "GET") {
       const r = await pool.query(
         `SELECT m.id, m.user_id, m.body, m.icon, m.created_at, u.name, u.profile_pic, p.width AS p_w, p.height AS p_h,
-                a.id AS a_id, a.activity_type AS a_type, a.payload AS a_payload, a.created_at AS a_created, au.name AS a_name
+                a.id AS a_id, a.activity_type AS a_type, a.payload AS a_payload, a.created_at AS a_created, au.name AS a_name, ${ACTIVITY_NAMES_SQL} AS a_names
            FROM squad_messages m JOIN users u ON u.id = m.user_id
            LEFT JOIN squad_message_photos p ON p.message_id = m.id
            LEFT JOIN group_activity a ON a.id = m.reply_to_activity_id AND a.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $2)
@@ -1231,7 +1238,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
           avatarUrl: m.profile_pic && String(m.profile_pic).length < 400_000 ? m.profile_pic : null,
           createdAt: m.created_at, isMe: m.user_id === uid,
           photo: m.p_w ? { w: m.p_w, h: m.p_h } : null,
-          replyTo: m.a_id ? activityText(m.a_type, m.a_payload, m.a_name, m.a_created) || null : null,
+          replyTo: m.a_id ? activityText(m.a_type, m.a_payload, m.a_name, m.a_created, m.a_names) || null : null,
         })),
       }), true;
     }
