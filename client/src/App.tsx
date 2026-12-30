@@ -32,7 +32,7 @@ import { Nutrition, MealEditor, useMealScanner, type Draft } from "@/pages/Nutri
 import { SquadV2 } from "@/pages/SquadV2";
 import { WeightSheet, PhotoCheckinSheet } from "@/components/Checkins";
 import { ProfileSections } from "@/components/ProfileSections";
-import { api, homeKey, localDate, daysAgoLabel, WORKOUT_TYPES, type DayInfo, type HomePayload } from "@/lib/v2";
+import { api, homeKey, localDate, daysAgoLabel, WORKOUT_TYPES, type DayInfo, type HomePayload, type WeightGoal } from "@/lib/v2";
 import { squadUnseen, useSquad, type Post } from "@/lib/squad";
 import type { User } from "@shared/schema";
 
@@ -59,7 +59,7 @@ function AppContent() {
   const [signupFirst, setSignupFirst] = useState("");
   const [signupLast, setSignupLast] = useState("");
   const [signupEmail, setSignupEmail] = useState("");
-  const [signupBody, setSignupBody] = useState({ feet: "", inches: "", lbs: "" });
+  const [signupBody, setSignupBody] = useState<{ feet: string; inches: string; lbs: string; goal: WeightGoal | null }>({ feet: "", inches: "", lbs: "", goal: null });
   const [signupSex, setSignupSex] = useState<"male" | "female" | null>(null);
   const [signupThemeOverride, setSignupThemeOverride] = useState<string | null>(null);
 
@@ -232,7 +232,7 @@ function AppContent() {
         return (
           <SignupBody
             initial={signupBody}
-            onContinue={(d) => { setSignupBody({ feet: d.feet, inches: d.inches, lbs: d.lbs }); setSignupStep("creating"); }}
+            onContinue={(d) => { setSignupBody({ feet: d.feet, inches: d.inches, lbs: d.lbs, goal: d.goal }); setSignupStep("creating"); }}
             onBack={() => setSignupStep("sex")}
           />
         );
@@ -250,7 +250,7 @@ function AppContent() {
             const weightLbs = Math.round(Number(signupBody.lbs) * 10) / 10;
             const d = new Date();
             const localDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-            const profile = { name, sex: signupSex, themeOverride: signupThemeOverride, heightIn, weightLbs };
+            const profile = { name, sex: signupSex, themeOverride: signupThemeOverride, heightIn, weightLbs, ...(signupBody.goal ? { weightGoal: signupBody.goal } : {}) };
             const r = await fetch(`${apiBase}/api/signup`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -276,7 +276,7 @@ function AppContent() {
                   await fetch(`${apiBase}/api/user`, {
                     method: "PATCH",
                     headers: { "Content-Type": "application/json", "x-user-email": signupEmail },
-                    body: JSON.stringify(profile),
+                    body: JSON.stringify({ ...profile, localDate }),
                   });
                 } catch {}
                 await queryClient.invalidateQueries({ queryKey: ["/api/user"] });

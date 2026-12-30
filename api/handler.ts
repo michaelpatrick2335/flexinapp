@@ -3,7 +3,7 @@
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { Pool } from "pg";
-import { handleV2, ensureV2Tables, emitToSquads, detectPRs, normalizeCategory, CATEGORY_LABEL } from "./_v2.js";
+import { handleV2, ensureV2Tables, saveWeighIn, emitToSquads, detectPRs, normalizeCategory, CATEGORY_LABEL } from "./_v2.js";
 
 // Muscle activation model (inlined to ensure Vercel bundles it).
 // Source data: client/src/data/muscleContribution.json + MUSCLE_MODEL.md.
@@ -411,6 +411,7 @@ function rowToUser(row: any) {
     isTrainer: row.is_trainer ?? false,
     age: row.age ?? null,
     weightLbs: row.weight_lbs ?? null,
+    weightGoal: row.weight_goal ?? null,
     heightIn: row.height_in ?? null,
     avatarBodyType: row.avatar_body_type ?? null,
     goalAvatarBodyType: row.goal_avatar_body_type ?? null,
@@ -462,7 +463,7 @@ const COL_MAP: Record<string, string> = {
   profilePic: "profile_pic", homePhoto: "home_photo", activeMusicTrack: "active_music_track", email: "email",
   activeGroupId: "active_group_id",
   sex: "sex", themeOverride: "theme_override", isTrainer: "is_trainer",
-  age: "age", weightLbs: "weight_lbs", heightIn: "height_in", avatarBodyType: "avatar_body_type",
+  age: "age", weightLbs: "weight_lbs", weightGoal: "weight_goal", heightIn: "height_in", avatarBodyType: "avatar_body_type",
   goalAvatarBodyType: "goal_avatar_body_type",
   formLevel: "form_level", formRank: "form_rank", xp: "xp", xpToNext: "xp_to_next",
 };
@@ -523,7 +524,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       if (method === "PATCH") {
         const row = await getOrCreate(pool, email);
-        const updated = await updateUser(pool, row.id, req.body);
+        await ensureV2Tables(pool);
+        const b = { ...((req.body || {}) as Record<string, any>) };
+        if (b.weightGoal !== undefined && !["gain", "lose", null].includes(b.weightGoal)) delete b.weightGoal;
+        const updated = await updateUser(pool, row.id, b);
+        // A weight saved here is a weigh-in too. Without this, someone who signs
+        // up with an email that already has an account gets asked for it twice.
+        const lbs = Number(b.weightLbs);
+        if (lbs >= 40 && lbs <= 1000) {
+          const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+          await saveWeighIn(pool, row.id, lbs, /^\d{4}-\d{2}-\d{2}$/.test(String(b.localDate || "")) ? String(b.localDate) : day(Date.now()));
+          // Height + weight together means the create-profile form: same clean
+          // first Home as a new account, with no photo prompt in week one.
+          if (b.heightIn) await pool.query("UPDATE users SET photo_prompt_snoozed_until = $1 WHERE id = $2", [day(Date.now() + 7 * 86400000), row.id]);
+        }
         return res.json(rowToUser(updated));
       }
     }
@@ -574,9 +588,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // weight / avatar). Filtered through COL_MAP — unknown keys are dropped.
       const profilePatch: Record<string, any> = {};
       const b = (req.body || {}) as Record<string, any>;
-      for (const k of ["sex", "themeOverride", "isTrainer", "age", "weightLbs", "heightIn", "avatarBodyType"]) {
+      for (const k of ["sex", "themeOverride", "isTrainer", "age", "weightLbs", "weightGoal", "heightIn", "avatarBodyType"]) {
         if (b[k] !== undefined && b[k] !== null && b[k] !== "") profilePatch[k] = b[k];
       }
+      if (profilePatch.weightGoal && !["gain", "lose"].includes(profilePatch.weightGoal)) delete profilePatch.weightGoal;
       if (Object.keys(profilePatch).length) {
         user = await updateUser(pool, user.id, profilePatch);
       }
@@ -660,6 +675,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           // tiles would always read "Add" even after the user typed them in.
           age: u.age,
           weightLbs: u.weightLbs,
+          weightGoal: u.weightGoal,
           // Home hero photo: ONLY uses home_photo. profile_pic (head shot)
           // no longer bleeds onto the home avatar — the user picks the home
           // hero photo explicitly via the Home screen "Use progress photo"

@@ -58,6 +58,7 @@ export async function ensureV2Tables(pool: Pool) {
   await pool.query(`
     ALTER TABLE users ADD COLUMN IF NOT EXISTS protein_goal_g INTEGER;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS height_in INTEGER;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS weight_goal TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS weight_prompt_snoozed_until TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_prompt_snoozed_until TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS rest_days JSONB NOT NULL DEFAULT '[]'::jsonb;
@@ -291,6 +292,12 @@ async function nutritionTotals(pool: Pool, uid: number, date: string) {
   );
   const x = r.rows[0];
   return { protein: Math.round(x.p), carbs: Math.round(x.c), fat: Math.round(x.f), calories: Math.round(x.k), mealCount: x.n };
+}
+
+/** One weigh-in per day: weighing again the same day replaces it. */
+export async function saveWeighIn(pool: Pool, uid: number, lbs: number, date: string) {
+  await pool.query("DELETE FROM weight_entries WHERE user_id = $1 AND local_date = $2", [uid, date]);
+  await pool.query("INSERT INTO weight_entries (user_id, lbs, local_date) VALUES ($1,$2,$3)", [uid, Math.round(lbs * 10) / 10, date]);
 }
 
 function proteinGoalFor(row: any, currentLbs: number | null): number {
@@ -832,6 +839,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
         name: row.name || "",
         profilePic: row.profile_pic || null,
         sex: row.sex || null,
+        weightGoal: row.weight_goal || null,
       },
       weight: { current, previous, change: current != null && previous != null ? Math.round((current - previous) * 10) / 10 : null, history, lastWeighIn },
       week: await weekPayload(pool, uid, mondayOf(today), today),
@@ -890,9 +898,7 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     if (method === "POST") {
       const lbs = Number(body.lbs);
       if (!Number.isFinite(lbs) || lbs < 50 || lbs > 1000) return res.status(400).json({ error: "Enter a weight between 50 and 1000 lbs" }), true;
-      // One entry per day: re-weighing the same day replaces it.
-      await pool.query("DELETE FROM weight_entries WHERE user_id = $1 AND local_date = $2", [uid, today]);
-      await pool.query("INSERT INTO weight_entries (user_id, lbs, local_date) VALUES ($1,$2,$3)", [uid, Math.round(lbs * 10) / 10, today]);
+      await saveWeighIn(pool, uid, lbs, today);
       await pool.query("UPDATE users SET weight_lbs = $1, weight_prompt_snoozed_until = NULL WHERE id = $2", [lbs, uid]);
       // Squad post when they're down vs. their previous check-in. Only the
       // amount lost is shared — never their actual body weight.
@@ -901,7 +907,9 @@ export async function handleV2(c: Ctx): Promise<boolean> {
           "SELECT lbs FROM weight_entries WHERE user_id = $1 AND local_date < $2 ORDER BY local_date DESC, created_at DESC LIMIT 1",
           [uid, today],
         )).rows[0];
-        const share = (await pool.query("SELECT share_weight_loss FROM users WHERE id = $1", [uid])).rows[0]?.share_weight_loss !== false;
+        const me = (await pool.query("SELECT share_weight_loss, weight_goal FROM users WHERE id = $1", [uid])).rows[0];
+        // Being down isn't good news for someone trying to add weight.
+        const share = me?.share_weight_loss !== false && me?.weight_goal !== "gain";
         const lost = prev ? Math.round((Number(prev.lbs) - lbs) * 10) / 10 : 0;
         // Re-weighing the same day updates today's post instead of adding another.
         const existing = await pool.query(

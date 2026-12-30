@@ -2,13 +2,14 @@ import React, { useEffect, useState } from "react";
 import { useTheme } from "@/lib/ThemeProvider";
 import { Logo } from "@/components/Logo";
 import { API_BASE } from "@/lib/queryClient";
+import { WEIGHT_GOALS, type WeightGoal } from "@/lib/v2";
 import { getPendingCode, setPendingCode, onPendingCode, parseSquadCode } from "@/lib/squadCode";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Simple signup (no avatars):
 //   1. SignupName      first name, last name, email
 //   2. SexSelect       man or woman → flips to blue (men) or white/pink (women)
-//   3. SignupBody      height + weight
+//   3. SignupBody      height + weight + add/lose weight (the only time we ask)
 //   4. CreatingProfile loading screen while the account is created → Home
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -143,13 +144,15 @@ export function SignupName({ initial, onContinue, onBack, onLogIn }: {
 
 // ── Step 3: height + weight ─────────────────────────────────────────────────
 export function SignupBody({ initial, onContinue, onBack }: {
-  initial: { feet: string; inches: string; lbs: string };
-  onContinue: (d: { heightIn: number; weightLbs: number; feet: string; inches: string; lbs: string }) => void;
+  initial: { feet: string; inches: string; lbs: string; goal: WeightGoal | null };
+  onContinue: (d: { heightIn: number; weightLbs: number; feet: string; inches: string; lbs: string; goal: WeightGoal | null }) => void;
   onBack: () => void;
 }) {
   const [feet, setFeet] = useState(initial.feet);
   const [inches, setInches] = useState(initial.inches);
   const [lbs, setLbs] = useState(initial.lbs);
+  const [goal, setGoal] = useState<WeightGoal | null>(initial.goal);
+  const t = useTheme();
   const [err, setErr] = useState("");
   const digits = (v: string, dot = false) => v.replace(dot ? /[^0-9.]/g : /[^0-9]/g, "");
   const submit = (e: React.FormEvent) => {
@@ -157,7 +160,7 @@ export function SignupBody({ initial, onContinue, onBack }: {
     const f = Number(feet), i = Number(inches || 0), w = Number(lbs);
     if (!f || f < 3 || f > 8 || i < 0 || i > 11) return setErr("Enter your height in feet and inches.");
     if (!w || w < 50 || w > 1000) return setErr("Enter your weight in lbs.");
-    onContinue({ heightIn: f * 12 + i, weightLbs: Math.round(w * 10) / 10, feet, inches, lbs });
+    onContinue({ heightIn: f * 12 + i, weightLbs: Math.round(w * 10) / 10, feet, inches, lbs, goal });
   };
   return (
     <Shell onBack={onBack} step={3}>
@@ -168,6 +171,15 @@ export function SignupBody({ initial, onContinue, onBack }: {
           <Field label="(in)" id="su-in" data-testid="input-inches" inputMode="numeric" value={inches} onChange={(e) => { setInches(digits(e.target.value).slice(0, 2)); setErr(""); }} placeholder="10" />
         </div>
         <Field label="Weight (lbs)" id="su-lbs" data-testid="input-weight" inputMode="decimal" value={lbs} onChange={(e) => { setLbs(digits(e.target.value, true).slice(0, 5)); setErr(""); }} placeholder="170" />
+        <div role="group" aria-labelledby="su-goal" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span id="su-goal" style={{ fontSize: "0.85rem", fontWeight: 600, color: t.textMuted }}>I want to (optional)</span>
+          <div style={{ display: "flex", gap: 10 }}>
+            {WEIGHT_GOALS.map((g) => {
+              const on = goal === g.key;
+              return <button key={g.key} type="button" aria-pressed={on} data-testid={`goal-${g.key}`} onClick={() => setGoal(on ? null : g.key)} style={{ flex: 1, minHeight: 52, borderRadius: 14, border: `1px solid ${on ? t.accent : t.borderStrong}`, background: on ? t.accent : t.bgElevated, color: on ? t.accentText : t.text, fontSize: 16, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>{g.label}</button>;
+            })}
+          </div>
+        </div>
         <ErrorBox msg={err} />
         <button type="submit" className="btn-primary-theme" data-testid="button-continue" style={{ fontSize: "1.05rem", fontWeight: 600, marginTop: 8 }}>Create My Profile</button>
       </form>

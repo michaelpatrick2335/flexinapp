@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
-import { api, homeKey, localDate, addDays, mondayOf, daysAgoLabel, prettyDate, typeName, WORKOUT_TYPES, type DayInfo, type HomePayload, type WeekPayload } from "@/lib/v2";
+import { api, goalLabel, homeKey, localDate, addDays, mondayOf, daysAgoLabel, prettyDate, typeName, WORKOUT_TYPES, type DayInfo, type HomePayload, type WeekPayload } from "@/lib/v2";
 import { Card, PinnedHeader, BellIcon, CameraIcon, Sheet } from "@/components/AppNav";
 import { tint } from "@/lib/theme";
 import { Logo } from "@/components/Logo";
@@ -248,7 +248,7 @@ function WeightCard({ data, onUpdate }: { data: HomePayload; onUpdate: () => voi
           <span style={{ fontSize: 22, color: t.textMuted }}>lbs</span>
         </div>
         <div style={{ fontSize: 12, color: t.accentInk, marginTop: 2, fontWeight: 600, maxWidth: 150, lineHeight: 1.3 }}>
-          {ch == null ? (w.current == null ? "Add your first weigh-in" : "First check-in logged") : ch === 0 ? "No change since last check-in" : `${ch < 0 ? "↓" : "↑"} ${Math.abs(ch)} lbs since last check-in`}
+          {ch == null ? (w.current == null ? "Add your first weigh-in" : (goalLabel(data.user.weightGoal) ? `Goal: ${goalLabel(data.user.weightGoal)!.toLowerCase()}` : "First check-in logged")) : ch === 0 ? "No change since last check-in" : `${ch < 0 ? "↓" : "↑"} ${Math.abs(ch)} lbs since last check-in`}
         </div>
       </div>
       <div style={{ flex: "1 1 40px", minWidth: 0, maxWidth: 150 }}>

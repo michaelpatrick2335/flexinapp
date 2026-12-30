@@ -5,6 +5,8 @@ import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { useTheme } from "@/lib/ThemeProvider";
 import { apiRequest, getQueryFn } from "@/lib/queryClient";
 import { Logo } from "@/components/Logo";
+import { Sheet } from "@/components/AppNav";
+import { WEIGHT_GOALS, goalLabel } from "@/lib/v2";
 
 // Shrink a data URL to <= maxSide px on the long edge and re-encode as JPEG
 // so we stay well under the backend's 1.5MB limit. Profile pics don't need
@@ -76,6 +78,7 @@ interface DashboardUser {
   isPremium: boolean;
   age: number | null;
   weightLbs: number | null;
+  weightGoal?: string | null;
   xp: number;
   xpToNext: number;
   streakDays: number;
@@ -148,6 +151,15 @@ export function Profile({
   const [editDraft, setEditDraft] = useState<string>("");
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+
+  const [goalOpen, setGoalOpen] = useState(false);
+  async function saveGoal(weightGoal: string | null) {
+    setGoalOpen(false);
+    try {
+      await apiRequest("PATCH", "/api/user", { weightGoal });
+      qc.invalidateQueries({ predicate: (q) => ["/api/user", "/api/dashboard", "v2-home"].includes(String(q.queryKey[0])) });
+    } catch (e: any) { window.alert("Couldn't save your goal. Try again."); }
+  }
 
   function openEdit(key: "name" | "age" | "weightLbs", label: string, value: string | number | null, type: "text" | "number", suffix?: string) {
     setEditField({ key, label, value: value == null ? "" : String(value), type, suffix });
@@ -415,8 +427,24 @@ export function Profile({
             value={user.weightLbs != null ? `${user.weightLbs} lbs` : "Add"}
             onClick={() => (onUpdateWeight ? onUpdateWeight() : openEdit("weightLbs", "Weight (lbs)", user.weightLbs, "number", "lbs"))}
           />
+          <Divider t={t} />
+          <Row
+            t={t}
+            testId="profile-goal"
+            icon={<ScaleIcon color={t.accent} />}
+            label="Weight goal"
+            value={goalLabel(user.weightGoal) || "Add"}
+            onClick={() => setGoalOpen(true)}
+          />
         </RowCard>
       </div>
+
+      <Sheet open={goalOpen} onClose={() => setGoalOpen(false)} title="I want to">
+        {[...WEIGHT_GOALS, { key: null, label: "No weight goal" }].map((g) => {
+          const on = (user.weightGoal || null) === g.key;
+          return <button key={g.label} aria-pressed={on} data-testid={`pgoal-${g.key || "none"}`} onClick={() => saveGoal(g.key)} style={{ width: "100%", textAlign: "left", padding: "14px 14px", marginBottom: 8, borderRadius: 14, background: on ? t.accent : t.bgInput, border: "none", color: on ? t.accentText : t.text, cursor: "pointer", fontWeight: 700, fontSize: 16 }}>{g.label}</button>;
+        })}
+      </Sheet>
 
       {extraSections}
 
@@ -704,12 +732,13 @@ function RowCard({ t, children }: { t: any; children: React.ReactNode }) {
 }
 
 function Row({
-  t, icon, label, value, onClick,
+  t, icon, label, value, onClick, testId,
 }: {
-  t: any; icon: React.ReactNode; label: string; value?: string; onClick?: () => void;
+  t: any; icon: React.ReactNode; label: string; value?: string; onClick?: () => void; testId?: string;
 }) {
   return (
     <button
+      data-testid={testId}
       onClick={onClick}
       style={{
         width: "100%",

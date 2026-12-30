@@ -104,8 +104,12 @@ export interface WeekPayload {
   count: number;
   daysTrained: number;
 }
+export type WeightGoal = "gain" | "lose";
+export const WEIGHT_GOALS: { key: WeightGoal; label: string }[] = [{ key: "gain", label: "Add weight" }, { key: "lose", label: "Lose weight" }];
+export const goalLabel = (g?: string | null) => WEIGHT_GOALS.find((x) => x.key === g)?.label;
+
 export interface HomePayload {
-  user: { name: string; profilePic: string | null; sex: string | null };
+  user: { name: string; profilePic: string | null; sex: string | null; weightGoal?: WeightGoal | null };
   weight: { current: number | null; previous: number | null; change: number | null; history: { lbs: number; date: string }[]; lastWeighIn: string | null };
   week: WeekPayload;
   lastTrained: Record<string, string>;
