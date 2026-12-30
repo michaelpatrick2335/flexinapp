@@ -28,7 +28,7 @@ import { HomeV2 } from "@/pages/HomeV2";
 import { LogExercises } from "@/pages/LogExercises";
 import { DaySheet } from "@/components/DaySheet";
 import { CalendarSheet } from "@/components/CalendarSheet";
-import { Nutrition, MealEditor, useMealScanner, type Draft } from "@/pages/Nutrition";
+import { Nutrition, useMealScan } from "@/pages/Nutrition";
 import { SquadV2 } from "@/pages/SquadV2";
 import { WeightSheet, PhotoCheckinSheet } from "@/components/Checkins";
 import { ProfileSections } from "@/components/ProfileSections";
@@ -367,11 +367,10 @@ function AuthenticatedShell() {
   const [customDraft, setCustomDraft] = useState("");
   const [weightOpen, setWeightOpen] = useState<null | "manual" | "weekly">(null);
   const [photoOpen, setPhotoOpen] = useState(false);
-  const [mealDraft, setMealDraft] = useState<Draft | null>(null);
   const [completing, setCompleting] = useState(false);
   const [openDay, setOpenDay] = useState<null | DayInfo>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const scanner = useMealScanner((d) => setMealDraft(d), toast);
+  const scanner = useMealScan(toast);
   const t = useTheme();
   const today = localDate();
   const home = useQuery<HomePayload>({ queryKey: homeKey(), queryFn: () => api.get<HomePayload>(`/api/home?date=${today}`), staleTime: 30_000 });
@@ -473,7 +472,7 @@ function AuthenticatedShell() {
   } else if (screen.tab === "squad") {
     body = <SquadV2 toast={toast} replyTo={replyTo} />;
   } else if (screen.tab === "nutrition") {
-    body = <Nutrition toast={toast} />;
+    body = <Nutrition onScan={scanner.open} scanning={scanner.busy} toast={toast} />;
   } else if (screen.tab === "profile") {
     body = (
       <div style={{ paddingBottom: 100 }}>
@@ -529,7 +528,6 @@ function AuthenticatedShell() {
 
   return (
     <div style={{ minHeight: "100vh", background: t.bg }}>
-      {scanner.input}
       {body}
       {showNav && (
         <AppNav
@@ -624,7 +622,7 @@ function AuthenticatedShell() {
           if (wasWeekly && home.data?.checkin.photoDue) setTimeout(() => setPhotoOpen(true), 300);
         }} />
       <PhotoCheckinSheet open={photoOpen} onClose={() => setPhotoOpen(false)} toast={toast} />
-      <MealEditor open={!!mealDraft} date={today} draft={mealDraft || undefined} onClose={() => setMealDraft(null)} toast={toast} />
+      {scanner.ui}
 
       {toastMsg && (
         <div style={{ position: "fixed", left: 16, right: 16, bottom: 100, zIndex: 90, display: "flex", justifyContent: "center", pointerEvents: "none" }}>

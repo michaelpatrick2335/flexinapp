@@ -72,6 +72,25 @@ export function compressImage(file: File, maxSide = 1280, quality = 0.8): Promis
   });
 }
 
+/** Smaller JPEG copy of an image, with its final size. */
+export function resizeImage(src: string, maxSide: number, quality: number): Promise<{ image: string; width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error("Could not open photo"));
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return reject(new Error("Could not process photo"));
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve({ image: canvas.toDataURL("image/jpeg", quality), width: canvas.width, height: canvas.height });
+    };
+    img.src = src;
+  });
+}
+
 // ── Workout types shown on Home ──
 export const WORKOUT_TYPES: { key: string; name: string }[] = [
   { key: "chest", name: "Chest" },
@@ -119,7 +138,7 @@ export interface HomePayload {
   today: string;
 }
 export interface MealItem { name: string; portion: string; protein: number; carbs: number; fat: number; calories: number }
-export interface Meal { id: number; name: string; items: MealItem[]; protein: number; carbs: number; fat: number; calories: number; source: string }
+export interface Meal { id: number; name: string; items: MealItem[]; protein: number; carbs: number; fat: number; calories: number; source: string; thumb?: string | null }
 export interface ExerciseDetail { name: string; sets: { weight: number; reps: number }[] }
 
 export const homeKey = () => ["v2-home", localDate()];

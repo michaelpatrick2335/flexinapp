@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/lib/ThemeProvider";
-import { api, localDate, addDays, prettyDate, compressImage, type Meal, type MealItem } from "@/lib/v2";
+import { api, localDate, addDays, prettyDate, compressImage, resizeImage, type Meal, type MealItem } from "@/lib/v2";
 import { Card, CameraIcon, Sheet, PrimaryButton, GhostButton, inputStyle } from "@/components/AppNav";
 import { queryClient } from "@/lib/queryClient";
 import { FOODS, POPULAR_FOODS, portionLabel, searchFoods, type Food } from "@/lib/foods";
 
-interface MealsPayload { date: string; meals: Meal[]; totals: { protein: number; carbs: number; fat: number; calories: number }; proteinGoal: number }
+interface MealsPayload { date: string; meals: Meal[]; totals: { protein: number; carbs: number; fat: number; calories: number }; proteinGoal: number; shareFood?: boolean }
 
-export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: boolean; onAutoScanHandled?: () => void; toast: (m: string) => void }) {
+export function Nutrition({ onScan, scanning, toast }: { onScan: (date: string) => void; scanning: boolean; toast: (m: string) => void }) {
   const t = useTheme();
   const [date, setDate] = useState(localDate());
   const isToday = date === localDate();
@@ -18,11 +18,15 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
   });
   const [editor, setEditor] = useState<null | { meal?: Meal; draft?: Draft }>(null);
   const [goalOpen, setGoalOpen] = useState(false);
-  const scanner = useMealScanner((draft) => setEditor({ draft }), toast);
-
-  useEffect(() => {
-    if (autoScan) { scanner.open(); onAutoScanHandled?.(); }
-  }, [autoScan]);
+  const [neverPost, setNeverPost] = useState<boolean | null>(null); // while a change is saving
+  const never = neverPost ?? data?.shareFood === false;
+  async function saveNever(v: boolean) {
+    setNeverPost(v);
+    try {
+      await api.patch("/api/squad/sharing", { shareFood: !v });
+      await queryClient.invalidateQueries({ queryKey: ["v2-meals"] });
+    } catch (e: any) { toast(e?.message || "Couldn't save that"); } finally { setNeverPost(null); }
+  }
 
   const tot = data?.totals || { protein: 0, carbs: 0, fat: 0, calories: 0 };
   const goal = data?.proteinGoal || 150;
@@ -30,7 +34,6 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
 
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "max(env(safe-area-inset-top), 14px) 14px 120px", color: t.text }}>
-      {scanner.input}
       <div style={{ fontSize: 27, fontWeight: 800, marginTop: 6 }}>Nutrition</div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4, color: t.textMuted, fontSize: 15 }}>
         <button onClick={() => setDate(addDays(date, -1))} aria-label="Previous day" style={navBtn(t)}>‹</button>
@@ -67,8 +70,8 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
       </Card>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
-        <PrimaryButton testId="nutrition-scan" onClick={scanner.open} disabled={scanner.busy}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><CameraIcon color={t.accentText} /> {scanner.busy ? "Scanning…" : "Scan Meal"}</span>
+        <PrimaryButton testId="nutrition-scan" onClick={() => onScan(date)} disabled={scanning}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><CameraIcon color={t.accentText} /> {scanning ? "Scanning…" : "Scan Meal"}</span>
         </PrimaryButton>
         <GhostButton testId="nutrition-manual" onClick={() => setEditor({ draft: { name: "", items: [], source: "manual" } })}>Log manually</GhostButton>
       </div>
@@ -82,7 +85,8 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
         <div style={{ display: "grid", gap: 8 }}>
           {data.meals.map((m) => (
             <button key={m.id} onClick={() => setEditor({ meal: m })} style={{ textAlign: "left", background: t.bgElevated, border: "none", borderRadius: 14, padding: "12px 14px", color: t.text, cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-              <span style={{ minWidth: 0 }}>
+              {m.thumb && <img src={m.thumb} alt="" data-testid="meal-thumb" style={{ width: 48, height: 48, borderRadius: 10, objectFit: "cover", flexShrink: 0 }} />}
+              <span style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</div>
                 <div style={{ fontSize: 12, color: t.textMuted, marginTop: 2 }}>
                   {m.carbs}g carbs · {m.fat}g fat · {m.calories} cal{m.source === "ai" ? " · AI estimate" : ""}
@@ -93,8 +97,17 @@ export function Nutrition({ autoScan, onAutoScanHandled, toast }: { autoScan?: b
           ))}
         </div>
       )}
+      <Card style={{ marginTop: 20 }}>
+        <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
+          <span>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>Never post food to squad</div>
+            <div style={{ fontSize: 12, color: t.textMuted, marginTop: 2 }}>{never ? "Food photos stay private, and we won't ask." : "We ask each time you scan a meal. Nothing posts unless you say yes."}</div>
+          </span>
+          <input type="checkbox" data-testid="never-post-food" checked={never} disabled={!data || neverPost !== null} onChange={(e) => saveNever(e.target.checked)} style={{ width: 22, height: 22, flexShrink: 0, accentColor: t.accent as any }} />
+        </label>
+      </Card>
       <div style={{ fontSize: 12, color: t.textDim, marginTop: 16, lineHeight: 1.5 }}>
-        AI nutrition values are estimates based on the photo and may not be exact. Review and adjust before saving. Flexin is not a medical or dietary service; talk to a professional for medical nutrition advice.
+        AI nutrition values are estimates based on the photo and may not be exact. Tap a meal to check or change it. Flexin is not a medical or dietary service; talk to a professional for medical nutrition advice.
       </div>
 
       <MealEditor open={!!editor} date={date} meal={editor?.meal} draft={editor?.draft} onClose={() => setEditor(null)} toast={toast} />
@@ -107,7 +120,9 @@ function navBtn(t: any): React.CSSProperties {
   return { background: t.bgElevated, border: "none", color: t.text, width: 32, height: 32, borderRadius: 16, fontSize: 18, cursor: "pointer", lineHeight: 1 };
 }
 
-export interface Draft { name: string; items: MealItem[]; source: "ai" | "manual"; notFood?: boolean }
+export interface Draft { name: string; items: MealItem[]; source: "ai" | "manual"; thumb?: string }
+export interface SavedMeal { id: number; name: string; protein: number }
+interface SaveResult { goalHit?: boolean; meal?: SavedMeal; squads?: { id: number; name: string }[] }
 
 function ScanningOverlay() {
   const t = useTheme();
@@ -120,44 +135,145 @@ function ScanningOverlay() {
   );
 }
 
-/** Hidden file input + scan call. Returns an `open()` trigger and the input element to render. */
-export function useMealScanner(onResult: (d: Draft) => void, toast: (m: string) => void) {
+interface Photo { image: string; width: number; height: number }
+interface Scanned { meal: Meal; photo: Photo; squads: { id: number; name: string }[]; goalHit: boolean }
+
+/**
+ * Scan a meal: take the photo, log it right away, then ask about posting it to
+ * the squad. If the photo can't be read, the meal form opens instead.
+ * Render `ui` once; call `open(date)` to start.
+ */
+export function useMealScan(toast: (m: string) => void) {
   const ref = useRef<HTMLInputElement>(null);
+  const day = useRef(localDate());
   const [busy, setBusy] = useState(false);
-  const input = (
+  const [form, setForm] = useState<null | { draft: Draft; photo?: Photo }>(null);
+  const [scanned, setScanned] = useState<Scanned | null>(null);
+  const [editing, setEditing] = useState(false);
+
+  function logged(r: SaveResult, photo: Photo, meal: Omit<Meal, "id" | "name" | "protein">) {
+    queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("v2-") });
+    if (!r.meal) return;
+    if (r.squads?.length) setScanned({ meal: { ...meal, ...r.meal }, photo, squads: r.squads, goalHit: !!r.goalHit });
+    else toast(r.goalHit ? "Meal logged. Protein goal hit." : `Logged ${r.meal.name} · ${r.meal.protein}g protein`);
+  }
+
+  async function onFile(f?: File) {
+    if (!f) return;
+    const localDay = day.current;
+    setBusy(true);
+    let photo: Photo | undefined;
+    let draft: Draft = { name: "", items: [], source: "manual" };
+    try {
+      const image = await compressImage(f, 1024, 0.75);
+      const [full, small] = await Promise.all([resizeImage(image, 1024, 0.5), resizeImage(image, 200, 0.7)]);
+      photo = { image, width: full.width, height: full.height };
+      draft.thumb = small.image;
+      const r = await api.post<{ mealName: string; items: MealItem[]; notFood?: boolean }>("/api/meal-scan", { image });
+      if (r.notFood || !r.items.length) {
+        toast("We couldn't spot food in that photo. You can enter it manually.");
+        setForm({ draft: { name: "", items: [], source: "manual" } });
+        return;
+      }
+      draft = { name: r.mealName, items: r.items, source: "ai", thumb: small.image };
+      const saved = await api.post<SaveResult>("/api/meals", { localDate: localDay, clientToday: localDate(), ...draft });
+      logged(saved, photo, { items: r.items, carbs: 0, fat: 0, calories: 0, source: "ai" });
+    } catch (err: any) {
+      toast(err?.message || "Scan failed. You can log the meal manually.");
+      setForm({ draft, photo });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const ui = (
     <>
-    {busy && <ScanningOverlay />}
-    <input
-      ref={ref}
-      type="file"
-      accept="image/*"
-      style={{ display: "none" }}
-      data-testid="meal-scan-input"
-      onChange={async (e) => {
-        const f = e.target.files?.[0];
-        e.target.value = "";
-        if (!f) return;
-        setBusy(true);
-        try {
-          const image = await compressImage(f, 1024, 0.75);
-          const r = await api.post<{ mealName: string; items: MealItem[]; notFood?: boolean }>("/api/meal-scan", { image });
-          if (r.notFood || !r.items.length) {
-            toast("We couldn't spot food in that photo. You can enter it manually.");
-            onResult({ name: "", items: [], source: "manual" });
-          } else {
-            onResult({ name: r.mealName, items: r.items, source: "ai" });
-          }
-        } catch (err: any) {
-          toast(err?.message || "Scan failed. You can log the meal manually.");
-          onResult({ name: "", items: [], source: "manual" });
-        } finally {
-          setBusy(false);
-        }
-      }}
-    />
+      {busy && <ScanningOverlay />}
+      <input ref={ref} type="file" accept="image/*" style={{ display: "none" }} data-testid="meal-scan-input"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; onFile(f); }} />
+      <ShareMealSheet scanned={scanned} onEdit={() => setEditing(true)} onClose={() => setScanned(null)} toast={toast} />
+      <MealEditor open={!!form} date={day.current} draft={form?.draft} toast={toast} onClose={() => setForm(null)}
+        onSaved={(r) => { if (form?.photo && r.squads?.length) logged(r, form.photo, { items: [], carbs: 0, fat: 0, calories: 0, source: form.draft.source }); }} />
+      {/* After the question so it opens on top of it. */}
+      <MealEditor open={editing} date={day.current} meal={scanned?.meal} toast={toast} onClose={() => setEditing(false)}
+        onSaved={() => queryClient.fetchQuery<MealsPayload>({ queryKey: ["v2-meals", day.current], queryFn: () => api.get(`/api/meals?date=${day.current}`), staleTime: 0 })
+          .then((d) => { const m = d.meals.find((x) => x.id === scanned?.meal.id); if (m) setScanned((s) => (s ? { ...s, meal: m } : s)); }).catch(() => setScanned(null))}
+        onDeleted={() => setScanned(null)} />
     </>
   );
-  return { input, busy, open: () => ref.current?.click() };
+  return { ui, busy, open: (date = localDate()) => { day.current = date; ref.current?.click(); } };
+}
+
+/** "Would you like to post this one to the squad?" Nothing is posted unless they tap Post. */
+function ShareMealSheet({ scanned, onEdit, onClose, toast }: { scanned: Scanned | null; onEdit: () => void; onClose: () => void; toast: (m: string) => void }) {
+  const t = useTheme();
+  const [picked, setPicked] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const id = scanned?.meal.id;
+  useEffect(() => { setPicked(scanned?.squads.map((s) => s.id) || []); }, [id]);
+  if (!scanned) return null;
+  const { meal, photo, squads, goalHit } = scanned;
+  const caption = `${meal.name} · ${meal.protein}g protein`;
+  const close = () => { if (!busy) onClose(); };
+
+  async function post() {
+    setBusy(true);
+    let left = picked;
+    try {
+      for (const groupId of picked) {
+        await api.post("/api/squad/messages", { groupId, body: caption, ...photo });
+        left = left.filter((x) => x !== groupId);
+      }
+      toast(picked.length > 1 ? "Posted to your squads" : "Posted to your squad");
+      onClose();
+    } catch (e: any) {
+      setPicked(left); // trying again won't post twice
+      toast(e?.message || "Couldn't post that. Try again.");
+    } finally {
+      setBusy(false);
+      queryClient.invalidateQueries({ predicate: (q) => ["v2-chat", "v2-squad"].includes(String(q.queryKey[0])) });
+    }
+  }
+  async function never() {
+    setBusy(true);
+    try {
+      await api.patch("/api/squad/sharing", { shareFood: false });
+      queryClient.invalidateQueries({ queryKey: ["v2-meals"] });
+      toast("Got it. You can change this at the bottom of Nutrition.");
+      onClose();
+    } catch (e: any) { toast(e?.message || "Couldn't save that"); } finally { setBusy(false); }
+  }
+
+  return (
+    <Sheet open onClose={close} title={goalHit ? "Meal logged. Goal hit." : "Meal logged"}>
+      <div data-testid="share-meal" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <img src={photo.image} alt="Your meal" style={{ width: 84, height: 84, borderRadius: 14, objectFit: "cover", flexShrink: 0 }} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.25, overflowWrap: "anywhere" }}>{meal.name}</div>
+          <div style={{ fontSize: 14, color: t.textMuted, marginTop: 3 }}>{meal.protein}g protein{meal.source === "ai" ? " · AI estimate" : ""}</div>
+        </div>
+        <button data-testid="share-meal-edit" onClick={onEdit} disabled={busy} style={{ background: "transparent", border: "none", color: t.accentInk, fontWeight: 700, fontSize: 15, cursor: "pointer", padding: "12px 4px" }}>Edit</button>
+      </div>
+      <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.3, margin: "20px 0 4px" }}>Would you like to post this one to the squad?</div>
+      <div style={{ fontSize: 13, color: t.textMuted, lineHeight: 1.4 }}>
+        {squads.length > 1 ? "Your photo, the meal name and protein will show in:" : `Your photo, the meal name and protein will show in ${squads[0].name}.`}
+      </div>
+      {squads.length > 1 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+          {squads.map((s) => {
+            const on = picked.includes(s.id);
+            return <button key={s.id} aria-pressed={on} disabled={busy} data-testid={`share-squad-${s.id}`} onClick={() => setPicked(on ? picked.filter((x) => x !== s.id) : [...picked, s.id])}
+              style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "10px 14px", borderRadius: 20, border: "none", background: on ? t.accent : t.bgInput, color: on ? t.accentText : t.text, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>{on ? "✓ " : ""}{s.name}</button>;
+          })}
+        </div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16 }}>
+        <GhostButton testId="share-meal-no" onClick={close}>Not now</GhostButton>
+        <PrimaryButton testId="share-meal-yes" onClick={post} disabled={busy || !picked.length}>{busy ? "One moment" : "Post"}</PrimaryButton>
+      </div>
+      <button data-testid="share-meal-never" onClick={never} disabled={busy} style={{ width: "100%", marginTop: 8, padding: 13, background: "transparent", border: "none", color: t.textMuted, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Never post food to squad</button>
+    </Sheet>
+  );
 }
 
 /** A meal item; `food` is set when it came from the lookup, so it can be stepped by portion. */
@@ -177,7 +293,7 @@ function rehydrate(i: MealItem): EditItem {
   return { ...i };
 }
 
-export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: boolean; date: string; meal?: Meal; draft?: Draft; onClose: () => void; toast: (m: string) => void }) {
+export function MealEditor({ open, date, meal, draft, onClose, onSaved, onDeleted, toast }: { open: boolean; date: string; meal?: Meal; draft?: Draft; onClose: () => void; onSaved?: (r: SaveResult) => void; onDeleted?: () => void; toast: (m: string) => void }) {
   const t = useTheme();
   const [name, setName] = useState("");
   const [items, setItems] = useState<EditItem[]>([]);
@@ -223,10 +339,11 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
       const body: any = { localDate: date, clientToday: localDate(), name: name.trim() || autoName || "Meal", source };
       if (itemMode) body.items = items.map((i) => ({ name: i.name, portion: i.portion, protein: Number(i.protein) || 0, carbs: Number(i.carbs) || 0, fat: Number(i.fat) || 0, calories: Number(i.calories) || 0 }));
       else Object.assign(body, { protein: Number(simple.protein) || 0, carbs: Number(simple.carbs) || 0, fat: Number(simple.fat) || 0, calories: simple.calories === "" ? "" : Number(simple.calories) || 0 });
-      const saved = meal ? await api.patch<{ goalHit?: boolean }>(`/api/meals?id=${meal.id}`, body) : await api.post<{ goalHit?: boolean }>("/api/meals", body);
+      const saved = meal ? await api.patch<SaveResult>(`/api/meals?id=${meal.id}`, body) : await api.post<SaveResult>("/api/meals", { ...body, ...(draft?.thumb ? { thumb: draft.thumb } : {}) });
       queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("v2-") });
       toast(saved?.goalHit ? "Protein goal hit. Nice work." : meal ? "Meal updated" : "Meal saved");
       onClose();
+      onSaved?.(saved);
     } catch (e: any) {
       toast(e?.message || "Couldn't save meal");
     } finally {
@@ -239,6 +356,7 @@ export function MealEditor({ open, date, meal, draft, onClose, toast }: { open: 
     queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("v2-") });
     toast("Meal deleted");
     onClose();
+    onDeleted?.();
   }
 
   const num: React.CSSProperties = { ...inputStyle(t), padding: "9px 6px", textAlign: "center" };

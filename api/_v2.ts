@@ -114,6 +114,11 @@ export async function ensureV2Tables(pool: Pool) {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS share_weight_loss BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS share_protein_goal BOOLEAN NOT NULL DEFAULT TRUE;
 
+    -- Off means the app never asks to post a scanned meal to a squad.
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS share_food BOOLEAN NOT NULL DEFAULT TRUE;
+    -- Small private thumbnail of a scanned meal, shown in the user's own meal list.
+    ALTER TABLE meals ADD COLUMN IF NOT EXISTS thumb TEXT;
+
     -- Squad chat (members only). Messages are soft-deleted (deleted_at), never hard-deleted.
     CREATE TABLE IF NOT EXISTS squad_messages (
       id SERIAL PRIMARY KEY,
@@ -1058,15 +1063,16 @@ export async function handleV2(c: Ctx): Promise<boolean> {
   if (path === "/meals") {
     if (method === "GET") {
       const r = await pool.query(
-        "SELECT id, name, items, protein_g, carbs_g, fat_g, calories, source, created_at FROM meals WHERE user_id = $1 AND local_date = $2 ORDER BY created_at ASC",
+        "SELECT id, name, items, protein_g, carbs_g, fat_g, calories, source, thumb, created_at FROM meals WHERE user_id = $1 AND local_date = $2 ORDER BY created_at ASC",
         [uid, today],
       );
-      const row = (await pool.query("SELECT protein_goal_g, weight_lbs FROM users WHERE id = $1", [uid])).rows[0];
+      const row = (await pool.query("SELECT protein_goal_g, weight_lbs, share_food FROM users WHERE id = $1", [uid])).rows[0];
       return res.json({
         date: today,
-        meals: r.rows.map((m: any) => ({ id: m.id, name: m.name, items: m.items, protein: Math.round(m.protein_g), carbs: Math.round(m.carbs_g), fat: Math.round(m.fat_g), calories: Math.round(m.calories), source: m.source, createdAt: m.created_at })),
+        meals: r.rows.map((m: any) => ({ id: m.id, name: m.name, items: m.items, protein: Math.round(m.protein_g), carbs: Math.round(m.carbs_g), fat: Math.round(m.fat_g), calories: Math.round(m.calories), source: m.source, thumb: m.thumb || null, createdAt: m.created_at })),
         totals: await nutritionTotals(pool, uid, today),
         proteinGoal: proteinGoalFor(row, row.weight_lbs ? Number(row.weight_lbs) : null),
+        shareFood: row.share_food !== false,
       }), true;
     }
     if (method === "POST" || method === "PATCH") {
@@ -1089,15 +1095,19 @@ export async function handleV2(c: Ctx): Promise<boolean> {
           [name, JSON.stringify(items), p, cb, f, k, uid, Number(q.id || body.id)],
         );
         if (!r.rows.length) return res.status(404).json({ error: "Meal not found" }), true;
-        return res.json({ ok: true, goalHit: await syncProteinGoalPost(pool, uid, day, body.clientToday, before) }), true;
+        return res.json({ ok: true, meal: { id: r.rows[0].id, name, protein: Math.round(p) }, goalHit: await syncProteinGoalPost(pool, uid, day, body.clientToday, before) }), true;
       }
+      const thumb = typeof body.thumb === "string" && body.thumb.length < 80_000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(body.thumb) ? body.thumb : null;
       const before = (await nutritionTotals(pool, uid, today)).protein;
       const r = await pool.query(
-        "INSERT INTO meals (user_id, local_date, name, items, protein_g, carbs_g, fat_g, calories, source) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) RETURNING id",
-        [uid, today, name, JSON.stringify(items), p, cb, f, k, source],
+        "INSERT INTO meals (user_id, local_date, name, items, protein_g, carbs_g, fat_g, calories, source, thumb) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10) RETURNING id",
+        [uid, today, name, JSON.stringify(items), p, cb, f, k, source, thumb],
       );
       const goalHit = await syncProteinGoalPost(pool, uid, today, body.clientToday, before);
-      return res.json({ ok: true, id: r.rows[0].id, totals: await nutritionTotals(pool, uid, today), goalHit }), true;
+      // Squads the app may offer to post this meal to. Empty when the user said never.
+      const squads = (await pool.query(
+        "SELECT g.id, g.name FROM groups g JOIN group_members gm ON gm.group_id = g.id JOIN users u ON u.id = gm.user_id WHERE gm.user_id = $1 AND u.share_food ORDER BY g.created_at ASC", [uid])).rows;
+      return res.json({ ok: true, id: r.rows[0].id, meal: { id: r.rows[0].id, name, protein: Math.round(p) }, squads, totals: await nutritionTotals(pool, uid, today), goalHit }), true;
     }
     if (method === "DELETE") {
       const gone = await pool.query("DELETE FROM meals WHERE user_id = $1 AND id = $2 RETURNING local_date", [uid, Number(q.id)]);
@@ -1349,10 +1359,11 @@ export async function handleV2(c: Ctx): Promise<boolean> {
     }
   }
 
-  // ── What gets shared with squads (both on by default) ──
+  // ── What gets shared with squads (all on by default; food is always asked first) ──
   if (path === "/squad/sharing" && (method === "PATCH" || method === "POST")) {
     if (typeof body.shareWeightLoss === "boolean") await pool.query("UPDATE users SET share_weight_loss = $1 WHERE id = $2", [body.shareWeightLoss, uid]);
     if (typeof body.shareProteinGoal === "boolean") await pool.query("UPDATE users SET share_protein_goal = $1 WHERE id = $2", [body.shareProteinGoal, uid]);
+    if (typeof body.shareFood === "boolean") await pool.query("UPDATE users SET share_food = $1 WHERE id = $2", [body.shareFood, uid]);
     return res.json({ ok: true }), true;
   }
 

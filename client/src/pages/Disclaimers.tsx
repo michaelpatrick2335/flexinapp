@@ -6,7 +6,7 @@ interface Props {
 }
 
 const APP_VERSION = "1.0.0";
-const LAST_UPDATED = "December 21, 2026";
+const LAST_UPDATED = "December 30, 2026";
 
 const SECTIONS: { title: string; body: string[] }[] = [
   {
@@ -20,7 +20,7 @@ const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: "NUTRITION & AI MEAL ESTIMATES",
     body: [
-      "Calories, protein, carbs, and fats shown in Flexin, including values from AI meal scanning, are estimates and may not be accurate. Always review and adjust values before saving. Protein goals are general guidelines, not personalized dietary or medical advice.",
+      "Calories, protein, carbs, and fats shown in Flexin, including values from AI meal scanning, are estimates and may not be accurate. Scanned meals are logged right away, so review each one and adjust the values if needed. Protein goals are general guidelines, not personalized dietary or medical advice.",
       "Flexin is not a medical, dietary, or nutrition service. Do not use Flexin to manage allergies, diabetes, eating disorders, or any medical condition. Consult a doctor or registered dietitian before changing your diet.",
       "When you scan a meal, the photo is sent to a third-party AI provider (such as Google or OpenAI) solely to generate the estimate. Meal photos are not used for advertising.",
     ],
